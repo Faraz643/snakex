@@ -645,8 +645,12 @@ function frame(now) {
     const camLerp = Math.min(1, dt * 18);
     camera.x += (me.pts[0] - camera.x) * camLerp;
     camera.y += (me.pts[1] - camera.y) * camLerp;
-    camera.targetZoom = me.zoom || 0.9;
-    camera.zoom += (camera.targetZoom - camera.zoom) * Math.min(1, dt * 3);
+
+    // Scale zoom cleanly for smaller/mobile viewports so you always see a wide Slither.io arena view
+    const minDim = Math.min(window.innerWidth, window.innerHeight);
+    const viewportScale = Math.min(1.05, Math.max(0.62, minDim / 780));
+    camera.targetZoom = (me.zoom || 0.9) * viewportScale;
+    camera.zoom += (camera.targetZoom - camera.zoom) * Math.min(1, dt * 2.2);
 
     if (typeof me.m === 'number') hudLength.textContent = String(me.m);
     sendInputNow();

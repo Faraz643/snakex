@@ -246,6 +246,9 @@ class GameEngine {
       minMass: 120, // Minimum playable length (12 segments)
       radius: specs.radius,
       segmentSpacing: specs.segmentSpacing,
+      baseSpeed: specs.baseSpeed,
+      boostSpeed: specs.boostSpeed,
+      turnSpeed: specs.turnSpeed,
       cameraZoom: specs.cameraZoom,
       orbsEaten: 0,
       kills: 0,
@@ -270,14 +273,25 @@ class GameEngine {
   }
 
   syncSnakeSizeFromMass(snake) {
-    const targetSegs = Math.max(12, Math.min(260, Math.floor(snake.mass / 10)));
+    const targetSegs = Math.max(12, Math.min(320, Math.floor(snake.mass / 10)));
 
-    // Smoothly grow radius slightly as mass increases
-    const massRatio = Math.min(1, Math.max(0, (targetSegs - 12) / 210));
-    const targetRadius = Math.round((13 + Math.pow(massRatio, 1.05) * 37) * 10) / 10;
-    snake.radius += (targetRadius - snake.radius) * 0.12;
+    // Smooth Slither.io logarithmic growth curve so early & mid-game growth is immediately visible
+    const growthNorm = Math.min(1, Math.max(0, Math.log10(Math.max(100, snake.mass) / 100) / 1.7)); // 0 at 100 mass -> 1 at 5000 mass
+    const targetRadius = Math.round((13 + Math.pow(growthNorm, 1.15) * 42) * 10) / 10; // 13px -> 55px
+    snake.radius += (targetRadius - snake.radius) * 0.14;
     snake.segmentSpacing = Math.round(snake.radius * 0.48 * 10) / 10;
-    snake.cameraZoom = Number((1.12 - massRatio * 0.44).toFixed(2));
+
+    // Slither.io dynamic camera zoom: noticeably widens FOV as your snake grows thicker/longer!
+    // 1.15 (tiny) -> 0.88 (medium) -> 0.68 (large) -> 0.48 (giant)
+    snake.cameraZoom = Number((1.15 - Math.pow(growthNorm, 0.85) * 0.67).toFixed(3));
+
+    // Dynamic Slither.io speed & turn radius:
+    // - Turn speed widens smoothly as you grow thicker (tiny = nimble 5.2 rad/s, giant = majestic 2.7 rad/s)
+    // - Speed scales gently upward with size so wider zoom never makes a huge snake feel sluggish,
+    //   and boost gives a crisp ~1.72x burst!
+    snake.turnSpeed = Number((5.2 - growthNorm * 2.5).toFixed(2));
+    snake.baseSpeed = Math.round(225 + growthNorm * 45); // 225 -> 270 px/sec
+    snake.boostSpeed = Math.round(snake.baseSpeed * 1.72); // 387 -> 464 px/sec
 
     // Grow tail smoothly when targetSegs > segments.length
     while (snake.segments.length < targetSegs) {
@@ -483,7 +497,7 @@ class GameEngine {
     }
 
     const angleDiff = normalizeAngle(snake.targetAngle - snake.angle);
-    const maxTurn = snake.specs.turnSpeed * DT;
+    const maxTurn = snake.turnSpeed * DT;
     if (Math.abs(angleDiff) <= maxTurn) {
       snake.angle = snake.targetAngle;
     } else {
@@ -496,7 +510,7 @@ class GameEngine {
     snake.isBoostingActive = isActuallyBoosting;
 
     if (isActuallyBoosting) {
-      const drain = 16 * DT;
+      const drain = 18 * DT;
       snake.mass = Math.max(snake.minMass, snake.mass - drain);
       snake.boostDropAccum += drain;
       if (snake.boostDropAccum >= 5.5) {
@@ -513,7 +527,7 @@ class GameEngine {
       }
     }
 
-    const speed = isActuallyBoosting ? snake.specs.boostSpeed : snake.specs.baseSpeed;
+    const speed = isActuallyBoosting ? snake.boostSpeed : snake.baseSpeed;
 
     snake.x += Math.cos(snake.angle) * speed * DT;
     snake.y += Math.sin(snake.angle) * speed * DT;
@@ -551,7 +565,7 @@ class GameEngine {
         const dist = Math.hypot(dx, dy);
 
         if (dist <= eatDist + orb.r) {
-          snake.mass = Math.min(2600, snake.mass + orb.val * 3.5);
+          snake.mass = Math.min(5000, snake.mass + orb.val * 3.8);
           snake.orbsEaten += 1;
           this.orbs.delete(orbId);
           this.pendingOrbDels.push(orbId);
@@ -659,7 +673,7 @@ class GameEngine {
         bot: s.isBot,
         r: Math.round(s.radius * 10) / 10,
         spg: s.segmentSpacing,
-        spd: s.isBoostingActive ? s.specs.boostSpeed : s.specs.baseSpeed,
+        spd: s.isBoostingActive ? s.boostSpeed : s.baseSpeed,
         a: Number(s.angle.toFixed(3)),
         b: Boolean(s.isBoostingActive),
         be: boostPct,
