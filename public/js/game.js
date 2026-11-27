@@ -504,9 +504,9 @@ function showDeathOverlay(msg) {
   const killerIsGuestOrBot = Boolean(msg.killer && (msg.killer.isBot || /^guest_/i.test(msg.killer.username)));
   const tweetText = msg.killer
     ? killerIsGuestOrBot
-      ? `I reached ${finalLen} length in SnakeX! 🐍`
-      : `I reached ${finalLen} length in SnakeX before @${msg.killer.username} cut me off! 🐍`
-    : `I reached ${finalLen} length in SnakeX! 🐍`;
+      ? `I reached ${finalLen} length in SlitherX! 🐍\nPlay now: https://slitherx.onrender.com/`
+      : `I reached ${finalLen} length in SlitherX before @${msg.killer.username} cut me off! 🐍\nPlay now: https://slitherx.onrender.com/`
+    : `I reached ${finalLen} length in SlitherX! 🐍\nPlay now: https://slitherx.onrender.com/`;
   postResultBtn.href = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}`;
 
   setTimeout(() => {
