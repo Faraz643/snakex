@@ -162,14 +162,64 @@ class GameEngine {
     }
   }
 
+  findSafestSpawnPoint(snakeRadius = 20) {
+    const candidates = 28;
+    let bestX = 0;
+    let bestY = 0;
+    let bestClearance = -Infinity;
+    let bestNearestX = 0;
+    let bestNearestY = 0;
+
+    for (let c = 0; c < candidates; c++) {
+      const dist = Math.sqrt(Math.random()) * (this.arenaRadius * 0.72);
+      const ang = Math.random() * Math.PI * 2;
+      const cx = Math.cos(ang) * dist;
+      const cy = Math.sin(ang) * dist;
+
+      let minClearance = this.arenaRadius - dist - snakeRadius;
+      let nearestX = 0;
+      let nearestY = 0;
+      let hasSnake = false;
+
+      for (const other of this.snakes.values()) {
+        hasSnake = true;
+        const segs = other.segments;
+        const step = Math.max(1, Math.floor(segs.length / 18));
+        for (let i = 0; i < segs.length; i += step) {
+          const d = Math.hypot(cx - segs[i].x, cy - segs[i].y) - other.radius - snakeRadius;
+          if (d < minClearance) {
+            minClearance = d;
+            nearestX = segs[i].x;
+            nearestY = segs[i].y;
+          }
+        }
+      }
+
+      if (minClearance > bestClearance) {
+        bestClearance = minClearance;
+        bestX = cx;
+        bestY = cy;
+        bestNearestX = hasSnake ? nearestX : 0;
+        bestNearestY = hasSnake ? nearestY : 0;
+      }
+    }
+
+    // Face away from the nearest snake (or inward if near outer arena)
+    let heading = Math.random() * Math.PI * 2 - Math.PI;
+    if (this.snakes.size > 0) {
+      heading = Math.atan2(bestY - bestNearestY, bestX - bestNearestX);
+      // If facing directly into outer wall, bias gently inward
+      if (Math.hypot(bestX + Math.cos(heading) * 250, bestY + Math.sin(heading) * 250) > this.arenaRadius - 250) {
+        heading = Math.atan2(-bestY, -bestX);
+      }
+    }
+
+    return { startX: bestX, startY: bestY, heading };
+  }
+
   createSnake({ id, username, displayName, followers, avatar, verified = false, isBot = false }) {
     const specs = computeSnakeSpecs(followers, username);
-
-    const spawnDist = Math.sqrt(Math.random()) * (this.arenaRadius * 0.6);
-    const spawnAngle = Math.random() * Math.PI * 2;
-    const startX = Math.cos(spawnAngle) * spawnDist;
-    const startY = Math.sin(spawnAngle) * spawnDist;
-    const heading = Math.random() * Math.PI * 2 - Math.PI;
+    const { startX, startY, heading } = this.findSafestSpawnPoint(specs.radius);
 
     const segments = [];
     for (let i = 0; i < specs.segmentCount; i++) {
