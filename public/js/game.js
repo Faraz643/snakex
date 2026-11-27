@@ -346,6 +346,7 @@ function connectWebSocket() {
 }
 
 function syncInterpolatedSnakes(serverSnakes) {
+  const now = performance.now();
   const seen = new Set();
   for (const s of serverSnakes) {
     seen.add(s.id);
@@ -358,6 +359,7 @@ function syncInterpolatedSnakes(serverSnakes) {
         serverHeadX: s.pts[0],
         serverHeadY: s.pts[1],
         serverAngle: s.a,
+        serverTime: now,
       });
       if (s.id === myId) {
         desiredAngle = s.a;
@@ -376,6 +378,7 @@ function syncInterpolatedSnakes(serverSnakes) {
       existing.serverHeadX = s.pts[0];
       existing.serverHeadY = s.pts[1];
       existing.serverAngle = s.a;
+      existing.serverTime = now;
 
       // Smoothly match segment count when growing or shrinking
       while (existing.pts.length < s.pts.length) {
@@ -388,13 +391,11 @@ function syncInterpolatedSnakes(serverSnakes) {
       }
       existing.targetPts = s.pts;
 
-      // For remote snakes, gently snap if drifted very far
-      if (s.id !== myId) {
+      // Snap only on huge teleport/desync (>260px)
+      const drift = Math.hypot(existing.pts[0] - s.pts[0], existing.pts[1] - s.pts[1]);
+      if (drift > 260) {
+        existing.pts = [...s.pts];
         existing.a = s.a;
-        const drift = Math.hypot(existing.pts[0] - s.pts[0], existing.pts[1] - s.pts[1]);
-        if (drift > 220) {
-          existing.pts = [...s.pts];
-        }
       }
     }
   }
@@ -617,6 +618,10 @@ function frame(now) {
   for (const s of interpolatedSnakes.values()) {
     const cur = s.pts;
     const spacing = s.spg || s.r * 0.48;
+    const elapsed = Math.min(0.18, Math.max(0, (now - (s.serverTime || now)) / 1000));
+    const serverSpd = s.spd || 240;
+    const estServerX = s.serverHeadX + Math.cos(s.serverAngle) * serverSpd * elapsed;
+    const estServerY = s.serverHeadY + Math.sin(s.serverAngle) * serverSpd * elapsed;
 
     if (s.id === myId) {
       // ZERO-LATENCY CLIENT-SIDE PREDICTION for your own snake!
@@ -636,37 +641,32 @@ function frame(now) {
       const boostSpd = mySpecs?.boostSpeed || 395;
       const spd = wantBoost ? boostSpd : baseSpd;
 
-      // Advance predicted head immediately at full 60/120fps
+      // Advance predicted head at full constant speed
       cur[0] += Math.cos(s.a) * spd * dt;
       cur[1] += Math.sin(s.a) * spd * dt;
 
-      // Gently reconcile toward authoritative server head so zero rubber-banding ever occurs
-      if (s.serverHeadX !== undefined) {
-        const errX = s.serverHeadX - cur[0];
-        const errY = s.serverHeadY - cur[1];
-        const errDist = Math.hypot(errX, errY);
-        if (errDist > 160) {
-          cur[0] = s.serverHeadX;
-          cur[1] = s.serverHeadY;
-        } else {
-          const blend = Math.min(1, dt * 6.5);
-          cur[0] += errX * blend;
-          cur[1] += errY * blend;
-        }
+      // Gentle drift reconciliation against forward-projected server head (NEVER freezes or pulls back!)
+      const errX = estServerX - cur[0];
+      const errY = estServerY - cur[1];
+      const errDist = Math.hypot(errX, errY);
+      if (errDist > 180) {
+        cur[0] = estServerX;
+        cur[1] = estServerY;
+      } else if (errDist > 12) {
+        const blend = Math.min(0.25, dt * 3.0);
+        cur[0] += errX * blend;
+        cur[1] += errY * blend;
       }
 
       advanceBodyKinematics(cur, spacing);
     } else {
-      // Silky velocity-extrapolated motion for other snakes (no 30Hz tick stutter!)
-      const spd = s.spd || 235;
-      cur[0] += Math.cos(s.a) * spd * dt;
-      cur[1] += Math.sin(s.a) * spd * dt;
+      // Smooth angular + forward-projected tracking for remote snakes
+      const angDiff = normalizeAngle(s.serverAngle - s.a);
+      s.a = normalizeAngle(s.a + angDiff * Math.min(1, dt * 14));
 
-      if (s.serverHeadX !== undefined) {
-        const blend = Math.min(1, dt * 11);
-        cur[0] += (s.serverHeadX - cur[0]) * blend;
-        cur[1] += (s.serverHeadY - cur[1]) * blend;
-      }
+      const blend = Math.min(1, dt * 14);
+      cur[0] += (estServerX - cur[0]) * blend;
+      cur[1] += (estServerY - cur[1]) * blend;
 
       advanceBodyKinematics(cur, spacing);
     }
