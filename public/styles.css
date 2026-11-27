@@ -212,14 +212,15 @@ body {
 /* Leaderboard (Top-Right, compact Top 7) */
 .leaderboard-card {
   position: fixed;
-  top: 14px;
-  right: 14px;
-  width: 240px;
-  padding: 11px 13px;
+  top: 12px;
+  right: 12px;
+  width: 190px;
+  padding: 8px 10px;
+  border-radius: 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  background: rgba(15, 23, 42, 0.58);
+  gap: 5px;
+  background: rgba(15, 23, 42, 0.56);
 }
 
 .panel-header {
@@ -229,7 +230,7 @@ body {
 }
 
 .panel-title {
-  font-size: 0.78rem;
+  font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -237,9 +238,9 @@ body {
 }
 
 .online-badge {
-  font-size: 0.7rem;
+  font-size: 0.62rem;
   font-weight: 700;
-  padding: 2px 7px;
+  padding: 1px 6px;
   border-radius: 999px;
   background: rgba(0, 229, 255, 0.14);
   color: var(--accent-cyan);
@@ -250,16 +251,16 @@ body {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .lb-item {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 4px 6px;
-  border-radius: 8px;
-  font-size: 0.78rem;
+  gap: 6px;
+  padding: 3px 5px;
+  border-radius: 7px;
+  font-size: 0.7rem;
   background: rgba(255, 255, 255, 0.025);
 }
 
@@ -269,17 +270,17 @@ body {
 }
 
 .lb-rank {
-  width: 16px;
+  width: 13px;
   font-weight: 800;
-  font-size: 0.7rem;
+  font-size: 0.64rem;
   color: var(--text-muted);
   text-align: center;
   flex-shrink: 0;
 }
 
 .lb-avatar {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
@@ -297,7 +298,7 @@ body {
 
 .lb-followers {
   font-weight: 700;
-  font-size: 0.74rem;
+  font-size: 0.66rem;
   color: var(--accent-cyan);
   flex-shrink: 0;
 }
