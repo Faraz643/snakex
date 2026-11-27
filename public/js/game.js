@@ -804,12 +804,46 @@ inputDisplayName.addEventListener('input', () => {
   previewTimer = setTimeout(refreshSizePreview, 160);
 });
 
+const LOCAL_CACHE_KEY = 'snakex_profiles_v1';
+const LOCAL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+function getLocalCachedProfile(handle) {
+  try {
+    const store = JSON.parse(localStorage.getItem(LOCAL_CACHE_KEY) || '{}');
+    const entry = store[String(handle || '').toLowerCase()];
+    if (entry && Date.now() - entry.ts < LOCAL_CACHE_TTL_MS && entry.user) {
+      return entry.user;
+    }
+  } catch {
+    // Ignore storage errors (private mode, etc.)
+  }
+  return null;
+}
+
+function saveLocalCachedProfile(user) {
+  try {
+    const store = JSON.parse(localStorage.getItem(LOCAL_CACHE_KEY) || '{}');
+    store[String(user.username || '').toLowerCase()] = { user, ts: Date.now() };
+    localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 demoForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   lookupNotice.classList.add('hidden');
   const username = parseXHandle(inputUsername.value);
 
   if (anyApiEnabled) {
+    // Check browser localStorage cache first (instant 0ms join & $0 API cost even after Render sleeps!)
+    const localUser = getLocalCachedProfile(username);
+    if (localUser) {
+      currentUser = localUser;
+      joinArenaWithProfile(localUser);
+      return;
+    }
+
     enterArenaBtn.disabled = true;
     enterArenaBtn.textContent = `Fetching @${username}...`;
     try {
@@ -822,6 +856,7 @@ demoForm.addEventListener('submit', async (e) => {
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Could not fetch X profile.');
       }
+      saveLocalCachedProfile(data.user);
       currentUser = data.user;
       joinArenaWithProfile(data.user);
     } catch (err) {
