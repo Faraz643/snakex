@@ -483,11 +483,12 @@ function joinArenaWithProfile(profile) {
   );
 }
 
-// ---------- Leaderboard Updates (Top 7) ----------
+// ---------- Leaderboard Updates (Top 7, diffed so mobile DOM & images aren't rebuilt 3x/sec!) ----------
 let lastLbRender = 0;
+let lastLbKey = '';
 function updateLeaderboard(entries, totalCount) {
   const now = performance.now();
-  if (now - lastLbRender < 350) return;
+  if (now - lastLbRender < 900) return;
   lastLbRender = now;
 
   const top7 = entries.slice(0, 7);
@@ -497,6 +498,10 @@ function updateLeaderboard(entries, totalCount) {
     const idx = entries.findIndex((e) => e.id === myId);
     hudRank.textContent = idx >= 0 ? `#${idx + 1}` : `#${totalCount}`;
   }
+
+  const key = top7.map((e) => `${e.id}:${e.m}`).join('|') + `|${myId}`;
+  if (key === lastLbKey) return;
+  lastLbKey = key;
 
   leaderboardList.innerHTML = '';
   top7.forEach((entry, idx) => {

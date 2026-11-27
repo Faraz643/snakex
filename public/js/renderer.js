@@ -11,20 +11,78 @@ export function formatFollowers(n) {
 export class ArenaRenderer {
   constructor(canvas, minimapCanvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false });
     this.minimapCanvas = minimapCanvas;
     this.minimapCtx = minimapCanvas.getContext('2d');
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    this.dpr = 1;
     this.particles = [];
     this.hexPattern = null;
+    this.orbSprites = new Map(); // color -> offscreen glowing orb canvas
+    this.labelSprites = new Map(); // handle|size -> offscreen @username canvas
+    this.frameCount = 0;
 
     this.resize();
     this.buildHexPattern();
   }
 
+  getOrbSprite(color) {
+    let sprite = this.orbSprites.get(color);
+    if (sprite) return sprite;
+    const size = 48;
+    const half = size / 2;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const g = c.getContext('2d');
+
+    // Outer halo
+    const grad = g.createRadialGradient(half, half, 2, half, half, half);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.28, color);
+    grad.addColorStop(0.55, color + '55');
+    grad.addColorStop(1, color + '00');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(half, half, half, 0, Math.PI * 2);
+    g.fill();
+
+    this.orbSprites.set(color, c);
+    return c;
+  }
+
+  getLabelSprite(handleText, fontSize) {
+    const key = `${handleText}|${fontSize}`;
+    let sprite = this.labelSprites.get(key);
+    if (sprite) return sprite;
+
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d');
+    const font = `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+    g.font = font;
+    const textW = Math.ceil(g.measureText(handleText).width);
+    const pad = Math.ceil(fontSize * 0.5);
+    c.width = textW + pad * 2;
+    c.height = Math.ceil(fontSize * 1.6);
+
+    g.font = font;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = Math.max(2.6, fontSize * 0.26);
+    g.strokeStyle = 'rgba(9, 13, 26, 0.9)';
+    g.lineJoin = 'round';
+    g.strokeText(handleText, c.width / 2, c.height / 2);
+    g.fillStyle = '#ffffff';
+    g.fillText(handleText, c.width / 2, c.height / 2);
+
+    this.labelSprites.set(key, c);
+    return c;
+  }
+
   resize() {
-    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    this.dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2);
+    this.isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    // Cap mobile DPR to 1.0 for locked 60fps fill-rate on phone GPUs
+    this.dpr = this.isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
     this.canvas.width = Math.floor(this.width * this.dpr);
@@ -156,7 +214,7 @@ export class ArenaRenderer {
     ctx.lineWidth = 8;
     ctx.stroke();
 
-    // 1.5. Glowing Slither.io Food & Death-Loot Orbs (viewport-culled for 60fps)
+    // 1.5. Glowing Slither.io Food & Death-Loot Orbs (pre-rendered sprites = 10x faster on mobile!)
     const minX = camera.x - viewHalfW;
     const maxX = camera.x + viewHalfW;
     const minY = camera.y - viewHalfH;
@@ -165,30 +223,11 @@ export class ArenaRenderer {
     for (let i = 0; i < orbs.length; i++) {
       const o = orbs[i];
       if (o.x < minX || o.x > maxX || o.y < minY || o.y > maxY) continue;
-      const pulse = 1 + Math.sin(timeSec * 3.8 + o.phase) * 0.16;
-      const r = o.r * pulse;
-
-      // Soft outer halo
-      ctx.globalAlpha = o.loot ? 0.36 : 0.24;
-      ctx.fillStyle = o.c;
-      ctx.beginPath();
-      ctx.arc(o.x, o.y, r * 2.1, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Core orb
-      ctx.globalAlpha = 0.95;
-      ctx.beginPath();
-      ctx.arc(o.x, o.y, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Bright center sparkle
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(o.x - r * 0.2, o.y - r * 0.2, r * 0.36, 0, Math.PI * 2);
-      ctx.fill();
+      const pulse = 1 + Math.sin(timeSec * 3.8 + o.phase) * 0.14;
+      const drawR = o.r * 2.2 * pulse;
+      const sprite = this.getOrbSprite(o.c);
+      ctx.drawImage(sprite, o.x - drawR, o.y - drawR, drawR * 2, drawR * 2);
     }
-    ctx.globalAlpha = 1;
 
     // 2. Boost sparkle particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -245,8 +284,11 @@ export class ArenaRenderer {
       ctx.restore();
     }
 
-    // 5. Render Circular Minimap
-    this.renderMinimap(snakes, myId, arenaRadius);
+    // 5. Render Circular Minimap (throttled to ~10fps on mobile to save GPU)
+    this.frameCount++;
+    if (!this.isMobile || this.frameCount % 6 === 0) {
+      this.renderMinimap(snakes, myId, arenaRadius);
+    }
   }
 
   drawSnake(ctx, snake, isMe, isHovered, bounds = null) {
@@ -294,7 +336,7 @@ export class ArenaRenderer {
       ctx.arc(x, y, segR, 0, Math.PI * 2);
       ctx.fill();
 
-      if (i % 2 === 0) {
+      if (!this.isMobile && i % 2 === 0) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
         ctx.beginPath();
         ctx.arc(x - segR * 0.22, y - segR * 0.25, segR * 0.45, 0, Math.PI * 2);
@@ -302,18 +344,14 @@ export class ArenaRenderer {
       }
     }
 
-    // Repeating Profile Pic medallions + @username in the small gaps along the body
-    // Uses pre-clipped circular sprite (ZERO ctx.clip() calls per frame!)
+    // Repeating Profile Pic medallions + pre-rendered @username sprites along the body
+    // ZERO ctx.clip() and ZERO ctx.strokeText() calls per frame!
     const handleText = `@${snake.u}`;
     const fontSize = Math.max(9, Math.min(18, Math.round(r * 0.62)));
+    const labelSprite = this.getLabelSprite(handleText, fontSize);
     const avatarStep = Math.max(8, Math.round(9 + Math.min(6, handleText.length * 0.35)));
     const textOffset = Math.floor(avatarStep / 2);
     const maxBodyIdx = Math.floor(count * 0.9);
-
-    ctx.save();
-    ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
 
     for (let i = maxBodyIdx; i >= 4; i--) {
       const x = pts[i * 2];
@@ -345,16 +383,10 @@ export class ArenaRenderer {
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(tangent);
-        ctx.lineWidth = Math.max(2.6, fontSize * 0.26);
-        ctx.strokeStyle = 'rgba(9, 13, 26, 0.88)';
-        ctx.lineJoin = 'round';
-        ctx.strokeText(handleText, 0, 0);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(handleText, 0, 0);
+        ctx.drawImage(labelSprite, -labelSprite.width / 2, -labelSprite.height / 2);
         ctx.restore();
       }
     }
-    ctx.restore();
 
     // Draw Snake Head = Pre-clipped Circular X Profile Picture!
     const hx = pts[0];

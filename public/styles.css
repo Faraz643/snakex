@@ -913,14 +913,52 @@ body {
     grid-template-columns: 1fr;
   }
   .leaderboard-card {
-    width: 205px;
-    padding: 10px;
+    top: 10px;
+    right: 10px;
+    width: 156px;
+    padding: 7px 9px;
+    gap: 5px;
+    border-radius: 13px;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
-  .player-card {
-    width: 225px;
-    padding: 10px 12px;
+  .panel-title {
+    font-size: 0.64rem;
   }
-  .controls-hint {
-    display: none;
+  .online-badge {
+    font-size: 0.58rem;
+    padding: 1px 5px;
+  }
+  .leaderboard-list {
+    gap: 2px;
+  }
+  .lb-item {
+    gap: 5px;
+    padding: 2px 4px;
+    font-size: 0.65rem;
+    border-radius: 6px;
+  }
+  .lb-rank {
+    width: 12px;
+    font-size: 0.6rem;
+  }
+  .lb-avatar {
+    width: 15px;
+    height: 15px;
+  }
+  .lb-followers {
+    font-size: 0.62rem;
+  }
+  .bottom-left-cluster {
+    bottom: 10px;
+    left: 10px;
+    gap: 5px;
+  }
+  .minimal-length {
+    font-size: 0.68rem;
+  }
+  #minimapCanvas {
+    width: 104px;
+    height: 104px;
   }
 }
