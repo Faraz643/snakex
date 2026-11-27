@@ -504,10 +504,11 @@ function showDeathOverlay(msg) {
   const killerIsGuestOrBot = Boolean(msg.killer && (msg.killer.isBot || /^guest_/i.test(msg.killer.username)));
   const tweetText = msg.killer
     ? killerIsGuestOrBot
-      ? `I reached ${finalLen} length in SlitherX! 🐍\nPlay now: https://slitherx.onrender.com/`
-      : `I reached ${finalLen} length in SlitherX before @${msg.killer.username} cut me off! 🐍\nPlay now: https://slitherx.onrender.com/`
-    : `I reached ${finalLen} length in SlitherX! 🐍\nPlay now: https://slitherx.onrender.com/`;
-  postResultBtn.href = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}`;
+      ? `I reached ${finalLen} length in SlitherX! 🐍 Can you beat me?`
+      : `I reached ${finalLen} length in SlitherX before @${msg.killer.username} cut me off! 🐍`
+    : `I reached ${finalLen} length in SlitherX! 🐍 Can you beat me?`;
+  const shareUrl = 'https://slitherx.onrender.com/';
+  postResultBtn.href = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(shareUrl)}`;
 
   setTimeout(() => {
     if (!myId && joinOverlay.classList.contains('hidden')) {
