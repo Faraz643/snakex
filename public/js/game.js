@@ -537,8 +537,10 @@ function screenToWorld(sx, sy) {
   };
 }
 
+const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+
 function updateHoverTooltip(snakes) {
-  if (!joinOverlay.classList.contains('hidden') || !deathOverlay.classList.contains('hidden')) {
+  if (isTouchDevice || !joinOverlay.classList.contains('hidden') || !deathOverlay.classList.contains('hidden')) {
     hoveredSnakeId = null;
     hoverTooltip.classList.add('hidden');
     return;
