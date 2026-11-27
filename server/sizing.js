@@ -59,10 +59,10 @@ function computeSnakeSpecs(followers, username = '') {
   // Spacing between consecutive segments proportional to radius for silky smooth overlap
   const segmentSpacing = Math.round(radius * 0.48 * 10) / 10;
 
-  // Snappy Slither.io turning & responsive speed
-  const baseSpeed = Math.round(250 - normalized * 35); // 250 -> 215 px/sec
-  const boostSpeed = Math.round(baseSpeed * 1.62);
-  const turnSpeed = Number((7.2 - normalized * 2.4).toFixed(2)); // 7.2 -> 4.8 rad/sec
+  // Smooth, weighty Slither.io turning arc (never twitchy or instant-snapping)
+  const baseSpeed = Math.round(230 - normalized * 30); // 230 -> 200 px/sec
+  const boostSpeed = Math.round(baseSpeed * 1.6);
+  const turnSpeed = Number((4.8 - normalized * 1.5).toFixed(2)); // 4.8 -> 3.3 rad/sec
 
   // Camera zoom subtly zooms out for huge snakes so the player sees their scale
   const cameraZoom = Number((1.12 - normalized * 0.42).toFixed(2)); // 1.12 -> 0.70

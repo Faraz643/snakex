@@ -356,6 +356,9 @@ wss.on('connection', (ws, req) => {
         JSON.stringify({
           type: 'welcome',
           id: snake.id,
+          x: Math.round(snake.x),
+          y: Math.round(snake.y),
+          angle: Number(snake.angle.toFixed(3)),
           arenaRadius: engine.arenaRadius,
           specs: snake.specs,
           profile: {

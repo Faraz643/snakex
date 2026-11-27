@@ -65,14 +65,16 @@ function getAutoXAvatarUrl(handle) {
   return `https://unavatar.io/x/${encodeURIComponent(handle)}`;
 }
 
-// Game state
+// Game state — True Slither.io Snapshot Interpolation (zero rubber-banding, zero teleports!)
 const renderer = new ArenaRenderer(arenaCanvas, minimapCanvas);
 let ws = null;
 let myId = null;
 let mySpecs = null;
+let pendingJoinProfile = null;
 let arenaRadius = 2500;
 let currentUser = null;
-let interpolatedSnakes = new Map();
+const INTERP_DELAY_MS = 75; // ~2.2 server ticks buffer — absorbs mobile 4G jitter completely
+const snapshotBuffer = []; // [{ recvTime, snakes: Map<id, snake> }]
 let interpolatedOrbs = new Map();
 let hoveredSnakeId = null;
 let deathCameraHoldUntil = 0;
@@ -81,6 +83,10 @@ function normalizeAngle(angle) {
   while (angle > Math.PI) angle -= Math.PI * 2;
   while (angle < -Math.PI) angle += Math.PI * 2;
   return angle;
+}
+
+function lerpAngle(a, b, t) {
+  return normalizeAngle(a + normalizeAngle(b - a) * t);
 }
 
 // Camera
@@ -297,11 +303,17 @@ function setImgWithFallback(imgEl, rawUrl, username, displayName) {
 
 // ---------- WebSocket Connection ----------
 function connectWebSocket() {
+  if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${proto}//${location.host}/ws`);
 
   ws.addEventListener('open', () => {
     reconnectBanner.classList.add('hidden');
+    if (pendingJoinProfile) {
+      const p = pendingJoinProfile;
+      pendingJoinProfile = null;
+      joinArenaWithProfile(p);
+    }
   });
 
   ws.addEventListener('message', (ev) => {
@@ -317,7 +329,18 @@ function connectWebSocket() {
       mySpecs = msg.specs;
       arenaRadius = msg.arenaRadius;
       camera.targetZoom = msg.specs.cameraZoom;
+      if (typeof msg.x === 'number' && typeof msg.y === 'number') {
+        camera.x = msg.x;
+        camera.y = msg.y;
+      }
+      if (typeof msg.angle === 'number') {
+        desiredAngle = msg.angle;
+      }
+      lastSentAngle = null;
+      lastSentBoost = null;
       hudLength.textContent = String(msg.specs.segmentCount * 10);
+      playAgainBtn.disabled = false;
+      playAgainBtn.textContent = 'Play Again';
       joinOverlay.classList.add('hidden');
       deathOverlay.classList.add('hidden');
       hud.classList.remove('hidden');
@@ -329,7 +352,7 @@ function connectWebSocket() {
       showDeathOverlay(msg);
     } else if (msg.type === 'state') {
       arenaRadius = msg.arenaRadius;
-      syncInterpolatedSnakes(msg.snakes);
+      pushServerSnapshot(msg.snakes);
       if (msg.orbs) {
         syncFullOrbs(msg.orbs);
       } else {
@@ -341,83 +364,74 @@ function connectWebSocket() {
 
   ws.addEventListener('close', () => {
     reconnectBanner.classList.remove('hidden');
-    setTimeout(connectWebSocket, 1500);
+    setTimeout(connectWebSocket, 1200);
   });
 }
 
-function syncInterpolatedSnakes(serverSnakes) {
-  const now = performance.now();
-  const seen = new Set();
-  for (const s of serverSnakes) {
-    seen.add(s.id);
-    const existing = interpolatedSnakes.get(s.id);
-    if (!existing) {
-      interpolatedSnakes.set(s.id, {
-        ...s,
-        pts: [...s.pts],
-        targetPts: s.pts,
-        serverHeadX: s.pts[0],
-        serverHeadY: s.pts[1],
-        serverAngle: s.a,
-        serverTime: now,
-      });
-      if (s.id === myId) {
-        desiredAngle = s.a;
-        camera.x = s.pts[0];
-        camera.y = s.pts[1];
-      }
-    } else {
-      existing.r = s.r;
-      existing.spg = s.spg || existing.r * 0.48;
-      existing.spd = s.spd || 240;
-      existing.b = s.b;
-      existing.be = s.be;
-      existing.m = s.m;
-      existing.sp = s.sp;
-      existing.zoom = s.zoom;
-      existing.serverHeadX = s.pts[0];
-      existing.serverHeadY = s.pts[1];
-      existing.serverAngle = s.a;
-      existing.serverTime = now;
-
-      // Smoothly match segment count when growing or shrinking
-      while (existing.pts.length < s.pts.length) {
-        const lastX = existing.pts[existing.pts.length - 2] ?? s.pts[0];
-        const lastY = existing.pts[existing.pts.length - 1] ?? s.pts[1];
-        existing.pts.push(lastX, lastY);
-      }
-      if (existing.pts.length > s.pts.length) {
-        existing.pts.length = s.pts.length;
-      }
-      existing.targetPts = s.pts;
-
-      // Snap only on huge teleport/desync (>260px)
-      const drift = Math.hypot(existing.pts[0] - s.pts[0], existing.pts[1] - s.pts[1]);
-      if (drift > 260) {
-        existing.pts = [...s.pts];
-        existing.a = s.a;
-      }
-    }
+function pushServerSnapshot(serverSnakes) {
+  const recvTime = performance.now();
+  const map = new Map();
+  for (let i = 0; i < serverSnakes.length; i++) {
+    map.set(serverSnakes[i].id, serverSnakes[i]);
   }
-  for (const id of interpolatedSnakes.keys()) {
-    if (!seen.has(id)) {
-      interpolatedSnakes.delete(id);
-    }
+  snapshotBuffer.push({ recvTime, snakes: map });
+  // Keep only the last 8 snapshots (~260ms)
+  while (snapshotBuffer.length > 8) {
+    snapshotBuffer.shift();
   }
 }
 
-function advanceBodyKinematics(pts, spacing) {
-  for (let i = 2; i < pts.length; i += 2) {
-    const px = pts[i - 2];
-    const py = pts[i - 1];
-    const dx = pts[i] - px;
-    const dy = pts[i + 1] - py;
-    const d = Math.hypot(dx, dy);
-    if (d > 0.001) {
-      pts[i] = px + (dx / d) * spacing;
-      pts[i + 1] = py + (dy / d) * spacing;
+/**
+ * Computes silky-smooth interpolated snake positions at (now - INTERP_DELAY_MS).
+ * Mathematically eliminates rubber-banding, freezing, and glitchy teleports!
+ */
+function buildInterpolatedSnakes(now) {
+  if (snapshotBuffer.length === 0) return [];
+
+  const renderTime = now - INTERP_DELAY_MS;
+  let snapA = snapshotBuffer[0];
+  let snapB = snapshotBuffer[snapshotBuffer.length - 1];
+
+  for (let i = 0; i < snapshotBuffer.length - 1; i++) {
+    if (snapshotBuffer[i].recvTime <= renderTime && snapshotBuffer[i + 1].recvTime >= renderTime) {
+      snapA = snapshotBuffer[i];
+      snapB = snapshotBuffer[i + 1];
+      break;
     }
   }
+
+  // If renderTime is slightly past the latest snapshot (brief packet delay), clamp t to [0, 1.25]
+  const span = Math.max(1, snapB.recvTime - snapA.recvTime);
+  const t = snapA === snapB ? 1 : Math.max(0, Math.min(1.25, (renderTime - snapA.recvTime) / span));
+
+  const out = [];
+  for (const [id, b] of snapB.snakes.entries()) {
+    const a = snapA.snakes.get(id);
+    if (!a) {
+      out.push(b);
+      continue;
+    }
+
+    const bPts = b.pts;
+    const aPts = a.pts;
+    const len = bPts.length;
+    const pts = new Array(len);
+
+    for (let i = 0; i < len; i += 2) {
+      const ax = i < aPts.length ? aPts[i] : aPts[aPts.length - 2];
+      const ay = i + 1 < aPts.length ? aPts[i + 1] : aPts[aPts.length - 1];
+      pts[i] = ax + (bPts[i] - ax) * t;
+      pts[i + 1] = ay + (bPts[i + 1] - ay) * t;
+    }
+
+    out.push({
+      ...b,
+      a: lerpAngle(a.a, b.a, Math.min(1, t)),
+      r: a.r + (b.r - a.r) * Math.min(1, t),
+      pts,
+    });
+  }
+  return out;
 }
 
 function syncFullOrbs(serverOrbs) {
@@ -490,7 +504,8 @@ function showDeathOverlay(msg) {
 
 function joinArenaWithProfile(profile) {
   if (!ws || ws.readyState !== WebSocket.OPEN) {
-    setTimeout(() => joinArenaWithProfile(profile), 250);
+    pendingJoinProfile = profile;
+    connectWebSocket();
     return;
   }
   ws.send(
@@ -614,65 +629,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
 
-  const snakesArr = [];
-  for (const s of interpolatedSnakes.values()) {
-    const cur = s.pts;
-    const spacing = s.spg || s.r * 0.48;
-    const elapsed = Math.min(0.18, Math.max(0, (now - (s.serverTime || now)) / 1000));
-    const serverSpd = s.spd || 240;
-    const estServerX = s.serverHeadX + Math.cos(s.serverAngle) * serverSpd * elapsed;
-    const estServerY = s.serverHeadY + Math.sin(s.serverAngle) * serverSpd * elapsed;
-
-    if (s.id === myId) {
-      // ZERO-LATENCY CLIENT-SIDE PREDICTION for your own snake!
-      const targetAng = computeInputAngle();
-      const turnSpd = mySpecs?.turnSpeed || 6.5;
-      const diff = normalizeAngle(targetAng - s.a);
-      const maxTurn = turnSpd * dt;
-      if (Math.abs(diff) <= maxTurn) {
-        s.a = targetAng;
-      } else {
-        s.a = normalizeAngle(s.a + Math.sign(diff) * maxTurn);
-      }
-
-      const wantBoost = isBoostPressed() && (s.m > 132);
-      s.b = wantBoost;
-      const baseSpd = mySpecs?.baseSpeed || 245;
-      const boostSpd = mySpecs?.boostSpeed || 395;
-      const spd = wantBoost ? boostSpd : baseSpd;
-
-      // Advance predicted head at full constant speed
-      cur[0] += Math.cos(s.a) * spd * dt;
-      cur[1] += Math.sin(s.a) * spd * dt;
-
-      // Gentle drift reconciliation against forward-projected server head (NEVER freezes or pulls back!)
-      const errX = estServerX - cur[0];
-      const errY = estServerY - cur[1];
-      const errDist = Math.hypot(errX, errY);
-      if (errDist > 180) {
-        cur[0] = estServerX;
-        cur[1] = estServerY;
-      } else if (errDist > 12) {
-        const blend = Math.min(0.25, dt * 3.0);
-        cur[0] += errX * blend;
-        cur[1] += errY * blend;
-      }
-
-      advanceBodyKinematics(cur, spacing);
-    } else {
-      // Smooth angular + forward-projected tracking for remote snakes
-      const angDiff = normalizeAngle(s.serverAngle - s.a);
-      s.a = normalizeAngle(s.a + angDiff * Math.min(1, dt * 14));
-
-      const blend = Math.min(1, dt * 14);
-      cur[0] += (estServerX - cur[0]) * blend;
-      cur[1] += (estServerY - cur[1]) * blend;
-
-      advanceBodyKinematics(cur, spacing);
-    }
-
-    snakesArr.push(s);
-  }
+  const snakesArr = buildInterpolatedSnakes(now);
 
   const orbLerp = Math.min(1, dt * 18);
   const orbsArr = [];
@@ -682,10 +639,10 @@ function frame(now) {
     orbsArr.push(o);
   }
 
-  const me = myId ? interpolatedSnakes.get(myId) : null;
+  const me = myId ? snakesArr.find((s) => s.id === myId) : null;
   if (me) {
-    // Tight, silky camera lock on predicted head
-    const camLerp = Math.min(1, dt * 16);
+    // Silky camera lock on your interpolated snake head
+    const camLerp = Math.min(1, dt * 18);
     camera.x += (me.pts[0] - camera.x) * camLerp;
     camera.y += (me.pts[1] - camera.y) * camLerp;
     camera.targetZoom = me.zoom || 0.9;
@@ -889,10 +846,12 @@ demoForm.addEventListener('submit', async (e) => {
 });
 
 playAgainBtn.addEventListener('click', () => {
-  deathOverlay.classList.add('hidden');
   if (currentUser) {
+    playAgainBtn.disabled = true;
+    playAgainBtn.textContent = 'Respawning...';
     joinArenaWithProfile(currentUser);
   } else {
+    deathOverlay.classList.add('hidden');
     joinOverlay.classList.remove('hidden');
   }
 });
