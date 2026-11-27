@@ -360,7 +360,7 @@ function connectWebSocket() {
       } else {
         applyOrbDeltas(msg.orbAdd, msg.orbMove, msg.orbDel);
       }
-      updateLeaderboard(msg.leaderboard, msg.totalCount);
+      updateLeaderboard(msg.leaderboard, msg.humanCount);
     }
   });
 
@@ -479,10 +479,16 @@ function showDeathOverlay(msg) {
     followKillerBtn.classList.add('hidden');
   } else if (msg.killer) {
     deathTitle.textContent = `Eliminated by @${msg.killer.username}`;
-    deathSub.textContent = `${msg.killer.displayName} (${formatFollowers(msg.killer.followers)} followers) cut you off!`;
-    followKillerBtn.href = `https://x.com/intent/follow?screen_name=${encodeURIComponent(msg.killer.username)}`;
-    followKillerText.textContent = `Follow @${msg.killer.username} on 𝕏`;
-    followKillerBtn.classList.remove('hidden');
+    deathSub.textContent = msg.killer.isBot
+      ? `${msg.killer.displayName} cut you off!`
+      : `${msg.killer.displayName} (${formatFollowers(msg.killer.followers)} followers) cut you off!`;
+    if (msg.killer.isBot || msg.killer.username.startsWith('guest_')) {
+      followKillerBtn.classList.add('hidden');
+    } else {
+      followKillerBtn.href = `https://x.com/intent/follow?screen_name=${encodeURIComponent(msg.killer.username)}`;
+      followKillerText.textContent = `Follow @${msg.killer.username} on 𝕏`;
+      followKillerBtn.classList.remove('hidden');
+    }
   } else {
     deathTitle.textContent = 'You Were Eliminated!';
     deathSub.textContent = 'Jump back in and climb the leaderboard.';

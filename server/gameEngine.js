@@ -20,18 +20,20 @@ const ORB_COLORS = [
   '#64FFDA',
 ];
 
+// 12 ambient Guest bots across varied sizes that revive after death (never shown on leaderboard)
 const AMBIENT_PROFILES = [
-  { username: 'elonmusk', displayName: 'Elon Musk', followers: 205_000_000, verified: true, avatar: 'https://unavatar.io/x/elonmusk' },
-  { username: 'MrBeast', displayName: 'MrBeast', followers: 31_400_000, verified: true, avatar: 'https://unavatar.io/x/MrBeast' },
-  { username: 'NASA', displayName: 'NASA', followers: 82_500_000, verified: true, avatar: 'https://unavatar.io/x/NASA' },
-  { username: 'sama', displayName: 'Sam Altman', followers: 3_400_000, verified: true, avatar: 'https://unavatar.io/x/sama' },
-  { username: 'mkbhd', displayName: 'Marques Brownlee', followers: 6_200_000, verified: true, avatar: 'https://unavatar.io/x/mkbhd' },
-  { username: 'levelsio', displayName: 'Pieter Levels', followers: 560_000, verified: true, avatar: 'https://unavatar.io/x/levelsio' },
-  { username: 'karpathy', displayName: 'Andrej Karpathy', followers: 1_150_000, verified: true, avatar: 'https://unavatar.io/x/karpathy' },
-  { username: 'indie_dev_maya', displayName: 'Maya Codes', followers: 14_800, verified: false, avatar: '' },
-  { username: 'pixel_kai', displayName: 'Kai Designs', followers: 2_350, verified: false, avatar: '' },
-  { username: 'coffee_and_git', displayName: 'Samir Dev', followers: 340, verified: false, avatar: '' },
-  { username: 'just_joined_x', displayName: 'Lina', followers: 28, verified: false, avatar: '' },
+  { username: 'guest_101', displayName: 'Guest 101', followers: 40, verified: false, avatar: '' },
+  { username: 'guest_102', displayName: 'Guest 102', followers: 120, verified: false, avatar: '' },
+  { username: 'guest_103', displayName: 'Guest 103', followers: 350, verified: false, avatar: '' },
+  { username: 'guest_104', displayName: 'Guest 104', followers: 800, verified: false, avatar: '' },
+  { username: 'guest_105', displayName: 'Guest 105', followers: 2_500, verified: false, avatar: '' },
+  { username: 'guest_106', displayName: 'Guest 106', followers: 6_000, verified: false, avatar: '' },
+  { username: 'guest_107', displayName: 'Guest 107', followers: 18_000, verified: false, avatar: '' },
+  { username: 'guest_108', displayName: 'Guest 108', followers: 55_000, verified: false, avatar: '' },
+  { username: 'guest_109', displayName: 'Guest 109', followers: 140_000, verified: false, avatar: '' },
+  { username: 'guest_110', displayName: 'Guest 110', followers: 420_000, verified: false, avatar: '' },
+  { username: 'guest_111', displayName: 'Guest 111', followers: 1_200_000, verified: false, avatar: '' },
+  { username: 'guest_112', displayName: 'Guest 112', followers: 4_500_000, verified: false, avatar: '' },
 ];
 
 function normalizeAngle(angle) {
@@ -393,7 +395,7 @@ class GameEngine {
             type: 'died',
             reason,
             killer: killer
-              ? { username: killer.username, displayName: killer.displayName, followers: killer.followers }
+              ? { username: killer.username, displayName: killer.displayName, followers: killer.followers, isBot: killer.isBot }
               : null,
             stats: {
               finalLength: Math.round(victim.mass),
@@ -684,18 +686,21 @@ class GameEngine {
         pts,
       });
 
-      leaderboard.push({
-        id: s.id,
-        u: s.username,
-        dn: s.displayName,
-        f: s.followers,
-        m: lengthScore,
-        av: s.avatar,
-        v: s.verified,
-        bot: s.isBot,
-        color: s.specs.palette.primary,
-        tier: s.specs.tier,
-      });
+      // Only real human players appear on the leaderboard (including human guests!)
+      if (!s.isBot) {
+        leaderboard.push({
+          id: s.id,
+          u: s.username,
+          dn: s.displayName,
+          f: s.followers,
+          m: lengthScore,
+          av: s.avatar,
+          v: s.verified,
+          bot: false,
+          color: s.specs.palette.primary,
+          tier: s.specs.tier,
+        });
+      }
     }
 
     leaderboard.sort((a, b) => b.m - a.m);
