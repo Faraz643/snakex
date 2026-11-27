@@ -69,6 +69,7 @@ function getAutoXAvatarUrl(handle) {
 const renderer = new ArenaRenderer(arenaCanvas, minimapCanvas);
 let ws = null;
 let myId = null;
+let mySpecs = null;
 let arenaRadius = 2500;
 let currentUser = null;
 let interpolatedSnakes = new Map();
@@ -76,26 +77,27 @@ let interpolatedOrbs = new Map();
 let hoveredSnakeId = null;
 let deathCameraHoldUntil = 0;
 
+function normalizeAngle(angle) {
+  while (angle > Math.PI) angle -= Math.PI * 2;
+  while (angle < -Math.PI) angle += Math.PI * 2;
+  return angle;
+}
+
 // Camera
 const camera = { x: 0, y: 0, zoom: 0.9, targetZoom: 0.9 };
 
-// Controls state (Mouse + WASD/Arrows + Shift/Space/Click sprint + Smooth Slither.io Mobile Joystick)
+// Controls state (Instant Desktop Mouse/Keys + Instant Slither.io Mobile Direct-Touch Steering)
 const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2, active: false, down: false };
 const keys = new Set();
 let desiredAngle = 0;
 let lastInputSent = 0;
+let lastSentAngle = null;
+let lastSentBoost = null;
 let lastTouchTimestamp = 0;
 
-// Smooth Slither.io-style virtual joystick for mobile
-const joystick = {
-  active: false,
-  touchId: null,
-  originX: 0,
-  originY: 0,
-  knobX: 0,
-  knobY: 0,
-  sprinting: false,
-};
+// Mobile touch state (tap/drag anywhere steers instantly toward finger relative to screen center!)
+let touchActive = false;
+let touchSprinting = false;
 let lastTouchTapTime = 0;
 let mobileBtnSprint = false;
 
@@ -114,11 +116,17 @@ arenaCanvas.addEventListener('mousemove', (e) => {
 
 arenaCanvas.addEventListener('mousedown', (e) => {
   if (performance.now() - lastTouchTimestamp < 600) return;
-  if (e.button === 0) mouse.down = true;
+  if (e.button === 0) {
+    mouse.down = true;
+    sendInputNow();
+  }
 });
 
 window.addEventListener('mouseup', () => {
-  mouse.down = false;
+  if (mouse.down) {
+    mouse.down = false;
+    sendInputNow();
+  }
 });
 
 // Dedicated mobile boost button (right thumb)
@@ -130,6 +138,7 @@ if (mobileBoostBtn) {
       e.stopPropagation();
       mobileBtnSprint = true;
       mobileBoostBtn.classList.add('active');
+      sendInputNow();
     },
     { passive: false }
   );
@@ -137,42 +146,42 @@ if (mobileBoostBtn) {
     e.preventDefault();
     mobileBtnSprint = false;
     mobileBoostBtn.classList.remove('active');
+    sendInputNow();
   };
   mobileBoostBtn.addEventListener('touchend', stopBtnSprint, { passive: false });
   mobileBoostBtn.addEventListener('touchcancel', stopBtnSprint, { passive: false });
 }
 
-// Mobile virtual joystick steering + double-tap-hold / two-finger sprint
+function updateAngleFromScreenPoint(cx, cy) {
+  const dx = cx - window.innerWidth / 2;
+  const dy = cy - window.innerHeight / 2;
+  if (dx * dx + dy * dy > 16) {
+    desiredAngle = Math.atan2(dy, dx);
+  }
+}
+
+// Instant Slither.io Mobile Touch: tap or drag ANYWHERE to steer directly toward your finger!
 arenaCanvas.addEventListener(
   'touchstart',
   (e) => {
     e.preventDefault();
     lastTouchTimestamp = performance.now();
+    touchActive = true;
 
-    // Second finger anywhere on canvas activates instant sprint!
     if (e.touches.length >= 2) {
-      joystick.sprinting = true;
+      touchSprinting = true;
+      sendInputNow();
       return;
     }
 
-    const t = e.changedTouches[0];
-    if (!t) return;
+    const t = e.touches[0];
+    if (t) updateAngleFromScreenPoint(t.clientX, t.clientY);
 
-    joystick.active = true;
-    joystick.touchId = t.identifier;
-    joystick.originX = t.clientX;
-    joystick.originY = t.clientY;
-    joystick.knobX = t.clientX;
-    joystick.knobY = t.clientY;
-
-    // Double-tap & hold within 320ms activates sprint (normal single-finger drag NEVER accidentally sprints!)
+    // Double-tap & hold within 320ms activates sprint
     const now = performance.now();
-    if (now - lastTouchTapTime < 320) {
-      joystick.sprinting = true;
-    } else {
-      joystick.sprinting = false;
-    }
+    touchSprinting = now - lastTouchTapTime < 320;
     lastTouchTapTime = now;
+    sendInputNow();
   },
   { passive: false }
 );
@@ -182,65 +191,21 @@ arenaCanvas.addEventListener(
   (e) => {
     e.preventDefault();
     lastTouchTimestamp = performance.now();
-    if (!joystick.active) return;
-
-    for (let i = 0; i < e.touches.length; i++) {
-      const t = e.touches[i];
-      if (t.identifier === joystick.touchId) {
-        const dx = t.clientX - joystick.originX;
-        const dy = t.clientY - joystick.originY;
-        const dist = Math.hypot(dx, dy);
-        const maxR = 44;
-
-        if (dist > 6) {
-          desiredAngle = Math.atan2(dy, dx);
-        }
-
-        // Smoothly clamp knob inside joystick ring (and gently follow if dragged far, like Slither.io!)
-        if (dist > maxR) {
-          const pull = dist - maxR;
-          joystick.originX += (dx / dist) * pull * 0.45;
-          joystick.originY += (dy / dist) * pull * 0.45;
-          joystick.knobX = joystick.originX + (dx / dist) * maxR;
-          joystick.knobY = joystick.originY + (dy / dist) * maxR;
-        } else {
-          joystick.knobX = t.clientX;
-          joystick.knobY = t.clientY;
-        }
-        break;
-      }
-    }
+    const t = e.touches[0];
+    if (t) updateAngleFromScreenPoint(t.clientX, t.clientY);
   },
   { passive: false }
 );
 
 function handleTouchEnd(e) {
   lastTouchTimestamp = performance.now();
-  // If fewer than 2 fingers remain and we weren't double-tap sprinting, stop 2-finger sprint
   if (e.touches.length === 0) {
-    joystick.active = false;
-    joystick.touchId = null;
-    joystick.sprinting = false;
-  } else {
-    // Check if steering finger lifted
-    let stillHoldingSteering = false;
-    for (let i = 0; i < e.touches.length; i++) {
-      if (e.touches[i].identifier === joystick.touchId) {
-        stillHoldingSteering = true;
-        break;
-      }
-    }
-    if (!stillHoldingSteering) {
-      const t = e.touches[0];
-      joystick.touchId = t.identifier;
-      joystick.originX = t.clientX;
-      joystick.originY = t.clientY;
-      joystick.knobX = t.clientX;
-      joystick.knobY = t.clientY;
-      joystick.sprinting = false;
-    } else if (e.touches.length < 2) {
-      joystick.sprinting = false;
-    }
+    touchActive = false;
+    touchSprinting = false;
+    sendInputNow();
+  } else if (e.touches.length < 2) {
+    touchSprinting = false;
+    sendInputNow();
   }
 }
 
@@ -254,23 +219,27 @@ window.addEventListener('keydown', (e) => {
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'shift'].includes(k)) {
     keys.add(k);
     if (k !== ' ' && k !== 'shift') mouse.active = false;
+    sendInputNow();
   }
 });
 
 window.addEventListener('keyup', (e) => {
-  keys.delete(e.key.toLowerCase());
+  const k = e.key.toLowerCase();
+  if (keys.delete(k)) {
+    sendInputNow();
+  }
 });
 
 window.addEventListener('blur', () => {
   keys.clear();
   mouse.down = false;
-  joystick.active = false;
-  joystick.sprinting = false;
+  touchActive = false;
+  touchSprinting = false;
   mobileBtnSprint = false;
 });
 
 function computeInputAngle() {
-  if (joystick.active) {
+  if (touchActive) {
     return desiredAngle;
   }
 
@@ -287,17 +256,30 @@ function computeInputAngle() {
   }
 
   if (mouse.active) {
-    const dx = mouse.x - window.innerWidth / 2;
-    const dy = mouse.y - window.innerHeight / 2;
-    if (Math.hypot(dx, dy) > 8) {
-      desiredAngle = Math.atan2(dy, dx);
-    }
+    updateAngleFromScreenPoint(mouse.x, mouse.y);
   }
   return desiredAngle;
 }
 
 function isBoostPressed() {
-  return mouse.down || keys.has('shift') || keys.has(' ') || joystick.sprinting || mobileBtnSprint;
+  return mouse.down || keys.has('shift') || keys.has(' ') || touchSprinting || mobileBtnSprint;
+}
+
+function sendInputNow(force = false) {
+  if (!myId || !ws || ws.readyState !== WebSocket.OPEN) return;
+  const now = performance.now();
+  const ang = computeInputAngle();
+  const boost = isBoostPressed();
+  const boostChanged = boost !== lastSentBoost;
+  const angleChanged = lastSentAngle === null || Math.abs(normalizeAngle(ang - lastSentAngle)) > 0.025;
+
+  if (!force && !boostChanged && now - lastInputSent < 28) return;
+  if (!force && !boostChanged && !angleChanged && now - lastInputSent < 120) return;
+
+  lastInputSent = now;
+  lastSentAngle = ang;
+  lastSentBoost = boost;
+  ws.send(JSON.stringify({ type: 'input', angle: Number(ang.toFixed(3)), boost }));
 }
 
 function setImgWithFallback(imgEl, rawUrl, username, displayName) {
@@ -332,6 +314,7 @@ function connectWebSocket() {
 
     if (msg.type === 'welcome') {
       myId = msg.id;
+      mySpecs = msg.specs;
       arenaRadius = msg.arenaRadius;
       camera.targetZoom = msg.specs.cameraZoom;
       hudLength.textContent = String(msg.specs.segmentCount * 10);
@@ -340,6 +323,7 @@ function connectWebSocket() {
       hud.classList.remove('hidden');
     } else if (msg.type === 'died') {
       myId = null;
+      mySpecs = null;
       deathCameraHoldUntil = performance.now() + 2500;
       renderer.spawnDeathBurst(msg.deathX, msg.deathY, msg.color);
       showDeathOverlay(msg);
@@ -371,15 +355,29 @@ function syncInterpolatedSnakes(serverSnakes) {
         ...s,
         pts: [...s.pts],
         targetPts: s.pts,
+        serverHeadX: s.pts[0],
+        serverHeadY: s.pts[1],
+        serverAngle: s.a,
       });
+      if (s.id === myId) {
+        desiredAngle = s.a;
+        camera.x = s.pts[0];
+        camera.y = s.pts[1];
+      }
     } else {
       existing.r = s.r;
-      existing.a = s.a;
+      existing.spg = s.spg || existing.r * 0.48;
+      existing.spd = s.spd || 240;
       existing.b = s.b;
       existing.be = s.be;
       existing.m = s.m;
       existing.sp = s.sp;
       existing.zoom = s.zoom;
+      existing.serverHeadX = s.pts[0];
+      existing.serverHeadY = s.pts[1];
+      existing.serverAngle = s.a;
+
+      // Smoothly match segment count when growing or shrinking
       while (existing.pts.length < s.pts.length) {
         const lastX = existing.pts[existing.pts.length - 2] ?? s.pts[0];
         const lastY = existing.pts[existing.pts.length - 1] ?? s.pts[1];
@@ -389,11 +387,34 @@ function syncInterpolatedSnakes(serverSnakes) {
         existing.pts.length = s.pts.length;
       }
       existing.targetPts = s.pts;
+
+      // For remote snakes, gently snap if drifted very far
+      if (s.id !== myId) {
+        existing.a = s.a;
+        const drift = Math.hypot(existing.pts[0] - s.pts[0], existing.pts[1] - s.pts[1]);
+        if (drift > 220) {
+          existing.pts = [...s.pts];
+        }
+      }
     }
   }
   for (const id of interpolatedSnakes.keys()) {
     if (!seen.has(id)) {
       interpolatedSnakes.delete(id);
+    }
+  }
+}
+
+function advanceBodyKinematics(pts, spacing) {
+  for (let i = 2; i < pts.length; i += 2) {
+    const px = pts[i - 2];
+    const py = pts[i - 1];
+    const dx = pts[i] - px;
+    const dy = pts[i + 1] - py;
+    const d = Math.hypot(dx, dy);
+    if (d > 0.001) {
+      pts[i] = px + (dx / d) * spacing;
+      pts[i + 1] = py + (dy / d) * spacing;
     }
   }
 }
@@ -592,18 +613,68 @@ function frame(now) {
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
 
-  const lerpAlpha = Math.min(1, dt * 18);
   const snakesArr = [];
   for (const s of interpolatedSnakes.values()) {
     const cur = s.pts;
-    const tgt = s.targetPts;
-    for (let i = 0; i < cur.length; i++) {
-      cur[i] += (tgt[i] - cur[i]) * lerpAlpha;
+    const spacing = s.spg || s.r * 0.48;
+
+    if (s.id === myId) {
+      // ZERO-LATENCY CLIENT-SIDE PREDICTION for your own snake!
+      const targetAng = computeInputAngle();
+      const turnSpd = mySpecs?.turnSpeed || 6.5;
+      const diff = normalizeAngle(targetAng - s.a);
+      const maxTurn = turnSpd * dt;
+      if (Math.abs(diff) <= maxTurn) {
+        s.a = targetAng;
+      } else {
+        s.a = normalizeAngle(s.a + Math.sign(diff) * maxTurn);
+      }
+
+      const wantBoost = isBoostPressed() && (s.m > 132);
+      s.b = wantBoost;
+      const baseSpd = mySpecs?.baseSpeed || 245;
+      const boostSpd = mySpecs?.boostSpeed || 395;
+      const spd = wantBoost ? boostSpd : baseSpd;
+
+      // Advance predicted head immediately at full 60/120fps
+      cur[0] += Math.cos(s.a) * spd * dt;
+      cur[1] += Math.sin(s.a) * spd * dt;
+
+      // Gently reconcile toward authoritative server head so zero rubber-banding ever occurs
+      if (s.serverHeadX !== undefined) {
+        const errX = s.serverHeadX - cur[0];
+        const errY = s.serverHeadY - cur[1];
+        const errDist = Math.hypot(errX, errY);
+        if (errDist > 160) {
+          cur[0] = s.serverHeadX;
+          cur[1] = s.serverHeadY;
+        } else {
+          const blend = Math.min(1, dt * 6.5);
+          cur[0] += errX * blend;
+          cur[1] += errY * blend;
+        }
+      }
+
+      advanceBodyKinematics(cur, spacing);
+    } else {
+      // Silky velocity-extrapolated motion for other snakes (no 30Hz tick stutter!)
+      const spd = s.spd || 235;
+      cur[0] += Math.cos(s.a) * spd * dt;
+      cur[1] += Math.sin(s.a) * spd * dt;
+
+      if (s.serverHeadX !== undefined) {
+        const blend = Math.min(1, dt * 11);
+        cur[0] += (s.serverHeadX - cur[0]) * blend;
+        cur[1] += (s.serverHeadY - cur[1]) * blend;
+      }
+
+      advanceBodyKinematics(cur, spacing);
     }
+
     snakesArr.push(s);
   }
 
-  const orbLerp = Math.min(1, dt * 16);
+  const orbLerp = Math.min(1, dt * 18);
   const orbsArr = [];
   for (const o of interpolatedOrbs.values()) {
     o.x += (o.tx - o.x) * orbLerp;
@@ -613,23 +684,15 @@ function frame(now) {
 
   const me = myId ? interpolatedSnakes.get(myId) : null;
   if (me) {
-    camera.x += (me.pts[0] - camera.x) * Math.min(1, dt * 10);
-    camera.y += (me.pts[1] - camera.y) * Math.min(1, dt * 10);
+    // Tight, silky camera lock on predicted head
+    const camLerp = Math.min(1, dt * 16);
+    camera.x += (me.pts[0] - camera.x) * camLerp;
+    camera.y += (me.pts[1] - camera.y) * camLerp;
     camera.targetZoom = me.zoom || 0.9;
     camera.zoom += (camera.targetZoom - camera.zoom) * Math.min(1, dt * 3);
 
     if (typeof me.m === 'number') hudLength.textContent = String(me.m);
-
-    if (ws && ws.readyState === WebSocket.OPEN && now - lastInputSent > 38) {
-      lastInputSent = now;
-      ws.send(
-        JSON.stringify({
-          type: 'input',
-          angle: computeInputAngle(),
-          boost: isBoostPressed(),
-        })
-      );
-    }
+    sendInputNow();
   } else if (now > deathCameraHoldUntil) {
     const t = now * 0.00018;
     camera.x = Math.cos(t) * 420;
@@ -648,7 +711,6 @@ function frame(now) {
     arenaRadius,
     dt,
     timeSec: now * 0.001,
-    joystick,
   });
 
   requestAnimationFrame(frame);

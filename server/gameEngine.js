@@ -658,6 +658,8 @@ class GameEngine {
         v: s.verified,
         bot: s.isBot,
         r: Math.round(s.radius * 10) / 10,
+        spg: s.segmentSpacing,
+        spd: s.isBoostingActive ? s.specs.boostSpeed : s.specs.baseSpeed,
         a: Number(s.angle.toFixed(3)),
         b: Boolean(s.isBoostingActive),
         be: boostPct,
