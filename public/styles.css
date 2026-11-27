@@ -338,6 +338,44 @@ body {
   display: block;
 }
 
+/* Mobile-only Sprint Button (hidden on desktop mouse devices) */
+.mobile-boost-btn {
+  display: none;
+  position: fixed;
+  right: 20px;
+  bottom: 24px;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 229, 255, 0.65);
+  background: rgba(15, 23, 42, 0.72);
+  color: #00e5ff;
+  font-size: 1.6rem;
+  pointer-events: auto;
+  touch-action: none;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.mobile-boost-btn.active {
+  background: rgba(255, 94, 126, 0.85);
+  border-color: #ffffff;
+  color: #ffffff;
+  transform: scale(0.94);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .mobile-boost-btn {
+    display: flex;
+  }
+  .overlay {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(7, 10, 22, 0.92);
+  }
+}
+
 /* Badges */
 .verified-badge {
   display: inline-flex;

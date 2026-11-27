@@ -1,4 +1,4 @@
-import { getSnakeAvatarDrawable } from './avatars.js';
+import { getCircularAvatarSprite } from './avatars.js';
 
 export function formatFollowers(n) {
   const num = Math.max(0, Number(n) || 0);
@@ -23,7 +23,8 @@ export class ArenaRenderer {
   }
 
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    this.dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
     this.canvas.width = Math.floor(this.width * this.dpr);
@@ -102,7 +103,7 @@ export class ArenaRenderer {
     }
   }
 
-  render({ snakes, orbs = [], myId, hoveredId, camera, arenaRadius, dt, timeSec = 0 }) {
+  render({ snakes, orbs = [], myId, hoveredId, camera, arenaRadius, dt, timeSec = 0, joystick = null }) {
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
@@ -145,16 +146,15 @@ export class ArenaRenderer {
     }
     ctx.restore();
 
-    // Glowing arena boundary wall
-    ctx.save();
+    // Glowing arena boundary wall (fast layered stroke instead of slow shadowBlur on mobile)
     ctx.beginPath();
     ctx.arc(0, 0, arenaRadius, 0, Math.PI * 2);
-    ctx.strokeStyle = '#ff5e7e';
-    ctx.lineWidth = 10;
-    ctx.shadowColor = 'rgba(255, 94, 126, 0.75)';
-    ctx.shadowBlur = 28;
+    ctx.strokeStyle = 'rgba(255, 94, 126, 0.28)';
+    ctx.lineWidth = 26;
     ctx.stroke();
-    ctx.restore();
+    ctx.strokeStyle = '#ff5e7e';
+    ctx.lineWidth = 8;
+    ctx.stroke();
 
     // 1.5. Glowing Slither.io Food & Death-Loot Orbs (viewport-culled for 60fps)
     const minX = camera.x - viewHalfW;
@@ -227,6 +227,24 @@ export class ArenaRenderer {
 
     ctx.restore();
 
+    // Mobile virtual joystick indicator (screen-space, ultra-crisp)
+    if (joystick && joystick.active) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(joystick.originX, joystick.originY, 44, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(joystick.knobX, joystick.knobY, 18, 0, Math.PI * 2);
+      ctx.fillStyle = joystick.sprinting ? 'rgba(255, 94, 126, 0.85)' : 'rgba(0, 229, 255, 0.75)';
+      ctx.fill();
+      ctx.restore();
+    }
+
     // 5. Render Circular Minimap
     this.renderMinimap(snakes, myId, arenaRadius);
   }
@@ -238,7 +256,7 @@ export class ArenaRenderer {
 
     const r = snake.r;
     const pal = snake.pal;
-    const drawable = getSnakeAvatarDrawable(snake.av, snake.u, snake.dn);
+    const avatarSprite = getCircularAvatarSprite(snake.av, snake.u, snake.dn);
 
     // Soft outer glow when boosting or hovered
     if (snake.b || isHovered) {
@@ -256,10 +274,14 @@ export class ArenaRenderer {
       ctx.restore();
     }
 
-    // Draw base body segments from tail to neck for lush overlapping Slither.io 3D look
+    // Draw base body segments from tail to neck (viewport-culled for 60fps on mobile)
+    const pad = r * 2.5;
     for (let i = count - 1; i >= 1; i--) {
       const x = pts[i * 2];
       const y = pts[i * 2 + 1];
+      if (bounds && (x < bounds.minX - pad || x > bounds.maxX + pad || y < bounds.minY - pad || y > bounds.maxY + pad)) {
+        continue;
+      }
 
       const tailRatio = i / (count - 1);
       const taper = tailRatio > 0.78 ? 1 - ((tailRatio - 0.78) / 0.22) * 0.5 : 1;
@@ -280,8 +302,8 @@ export class ArenaRenderer {
       }
     }
 
-    // Repeating Profile Pic medallions + @username in the small gaps along the entire body!
-    // Spacing scales with segment size so avatars and @username never overlap.
+    // Repeating Profile Pic medallions + @username in the small gaps along the body
+    // Uses pre-clipped circular sprite (ZERO ctx.clip() calls per frame!)
     const handleText = `@${snake.u}`;
     const fontSize = Math.max(9, Math.min(18, Math.round(r * 0.62)));
     const avatarStep = Math.max(8, Math.round(9 + Math.min(6, handleText.length * 0.35)));
@@ -297,8 +319,7 @@ export class ArenaRenderer {
       const x = pts[i * 2];
       const y = pts[i * 2 + 1];
 
-      // Viewport cull for silky 60fps
-      if (bounds && (x < bounds.minX - r * 2 || x > bounds.maxX + r * 2 || y < bounds.minY - r * 2 || y > bounds.maxY + r * 2)) {
+      if (bounds && (x < bounds.minX - pad || x > bounds.maxX + pad || y < bounds.minY - pad || y > bounds.maxY + pad)) {
         continue;
       }
 
@@ -308,29 +329,15 @@ export class ArenaRenderer {
 
       const mod = (i - 4) % avatarStep;
       if (mod === 0) {
-        // Circular profile picture medallion stamped cleanly onto the body
-        const picR = segR * 0.86;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(x, y, picR, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(drawable, x - picR, y - picR, picR * 2, picR * 2);
-        ctx.restore();
-
-        ctx.beginPath();
-        ctx.arc(x, y, picR, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-        ctx.lineWidth = Math.max(1.4, segR * 0.08);
-        ctx.stroke();
+        const picR = segR * 0.9;
+        ctx.drawImage(avatarSprite, x - picR, y - picR, picR * 2, picR * 2);
       } else if (mod === textOffset && segR >= 10) {
-        // @username filling the small gap between body profile pics, aligned along body tangent
         const prevIdx = Math.max(0, i - 2);
         const nextIdx = Math.min(count - 1, i + 2);
         let tangent = Math.atan2(
           pts[prevIdx * 2 + 1] - pts[nextIdx * 2 + 1],
           pts[prevIdx * 2] - pts[nextIdx * 2]
         );
-        // Keep text upright so it's always effortless to read
         if (tangent > Math.PI / 2 || tangent < -Math.PI / 2) {
           tangent += Math.PI;
         }
@@ -349,12 +356,12 @@ export class ArenaRenderer {
     }
     ctx.restore();
 
-    // Draw Snake Head = Circular X Profile Picture!
+    // Draw Snake Head = Pre-clipped Circular X Profile Picture!
     const hx = pts[0];
     const hy = pts[1];
     const headR = r * 1.18;
 
-    // Directional nose chevron peeking ahead of the profile pic
+    // Directional nose chevron
     const noseDist = headR + 6;
     const nx = hx + Math.cos(snake.a) * noseDist;
     const ny = hy + Math.sin(snake.a) * noseDist;
@@ -370,23 +377,18 @@ export class ArenaRenderer {
     ctx.fill();
     ctx.restore();
 
-    // Glowing ring behind avatar
-    ctx.save();
+    // Fast layered glow ring behind head (no shadowBlur!)
+    ctx.beginPath();
+    ctx.arc(hx, hy, headR + (snake.b ? 11 : 6), 0, Math.PI * 2);
+    ctx.fillStyle = pal.glow;
+    ctx.fill();
+
     ctx.beginPath();
     ctx.arc(hx, hy, headR + 3, 0, Math.PI * 2);
     ctx.fillStyle = isHovered ? '#ffffff' : pal.primary;
-    ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = snake.b ? 24 : 12;
     ctx.fill();
-    ctx.restore();
 
-    // Circular clipped X profile picture (kept upright so it's always recognizable!)
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(hx, hy, headR, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.drawImage(drawable, hx - headR, hy - headR, headR * 2, headR * 2);
-    ctx.restore();
+    ctx.drawImage(avatarSprite, hx - headR, hy - headR, headR * 2, headR * 2);
 
     // Crisp rim stroke around avatar
     ctx.beginPath();

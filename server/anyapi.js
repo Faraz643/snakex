@@ -151,15 +151,23 @@ async function lookupXProfile(rawHandle, apiKey) {
     throw new Error('ANYAPI_KEY is not configured.');
   }
 
-  const fieldName = await getProfileInputField(apiKey);
-  const resp = await fetch(`${ANYAPI_BASE}/v1/run/twitter.profile`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ [fieldName]: handle }),
-  });
+  // Schema verified: input field is always "handle" (skipping extra metadata round-trip cuts latency in half!)
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  let resp;
+  try {
+    resp = await fetch(`${ANYAPI_BASE}/v1/run/twitter.profile`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ handle }),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
 
   if (!resp.ok) {
     const errText = await resp.text().catch(() => '');

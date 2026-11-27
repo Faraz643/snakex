@@ -29,6 +29,7 @@ const hudLength = document.getElementById('hudLength');
 const hudRank = document.getElementById('hudRank');
 const onlineBadge = document.getElementById('onlineBadge');
 const leaderboardList = document.getElementById('leaderboardList');
+const mobileBoostBtn = document.getElementById('mobileBoostBtn');
 
 const deathOverlay = document.getElementById('deathOverlay');
 const deathTitle = document.getElementById('deathTitle');
@@ -78,27 +79,41 @@ let deathCameraHoldUntil = 0;
 // Camera
 const camera = { x: 0, y: 0, zoom: 0.9, targetZoom: 0.9 };
 
-// Controls state (Mouse + WASD/Arrows + Shift/Space/Click sprint + Mobile double-tap / long-hold sprint)
+// Controls state (Mouse + WASD/Arrows + Shift/Space/Click sprint + Smooth Slither.io Mobile Joystick)
 const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2, active: false, down: false };
 const keys = new Set();
 let desiredAngle = 0;
 let lastInputSent = 0;
+let lastTouchTimestamp = 0;
 
-// Mobile touch sprint state
-let touchSprintActive = false;
+// Smooth Slither.io-style virtual joystick for mobile
+const joystick = {
+  active: false,
+  touchId: null,
+  originX: 0,
+  originY: 0,
+  knobX: 0,
+  knobY: 0,
+  sprinting: false,
+};
 let lastTouchTapTime = 0;
-let longHoldTimer = null;
+let mobileBtnSprint = false;
 
 window.addEventListener('resize', () => renderer.resize());
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => renderer.resize());
+}
 
-// Mouse steering & click sprint
+// Mouse steering & click sprint (ignore synthetic mouse events right after touch)
 arenaCanvas.addEventListener('mousemove', (e) => {
+  if (performance.now() - lastTouchTimestamp < 600) return;
   mouse.x = e.clientX;
   mouse.y = e.clientY;
   mouse.active = true;
 });
 
 arenaCanvas.addEventListener('mousedown', (e) => {
+  if (performance.now() - lastTouchTimestamp < 600) return;
   if (e.button === 0) mouse.down = true;
 });
 
@@ -106,54 +121,131 @@ window.addEventListener('mouseup', () => {
   mouse.down = false;
 });
 
-// Mobile touch steering + double-tap / long-hold sprint
+// Dedicated mobile boost button (right thumb)
+if (mobileBoostBtn) {
+  mobileBoostBtn.addEventListener(
+    'touchstart',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      mobileBtnSprint = true;
+      mobileBoostBtn.classList.add('active');
+    },
+    { passive: false }
+  );
+  const stopBtnSprint = (e) => {
+    e.preventDefault();
+    mobileBtnSprint = false;
+    mobileBoostBtn.classList.remove('active');
+  };
+  mobileBoostBtn.addEventListener('touchend', stopBtnSprint, { passive: false });
+  mobileBoostBtn.addEventListener('touchcancel', stopBtnSprint, { passive: false });
+}
+
+// Mobile virtual joystick steering + double-tap-hold / two-finger sprint
 arenaCanvas.addEventListener(
   'touchstart',
   (e) => {
-    if (e.touches.length === 0) return;
-    const t = e.touches[0];
-    mouse.x = t.clientX;
-    mouse.y = t.clientY;
-    mouse.active = true;
+    e.preventDefault();
+    lastTouchTimestamp = performance.now();
 
+    // Second finger anywhere on canvas activates instant sprint!
+    if (e.touches.length >= 2) {
+      joystick.sprinting = true;
+      return;
+    }
+
+    const t = e.changedTouches[0];
+    if (!t) return;
+
+    joystick.active = true;
+    joystick.touchId = t.identifier;
+    joystick.originX = t.clientX;
+    joystick.originY = t.clientY;
+    joystick.knobX = t.clientX;
+    joystick.knobY = t.clientY;
+
+    // Double-tap & hold within 320ms activates sprint (normal single-finger drag NEVER accidentally sprints!)
     const now = performance.now();
-    // Double-tap within 320ms immediately activates sprint while holding
     if (now - lastTouchTapTime < 320) {
-      touchSprintActive = true;
-      clearTimeout(longHoldTimer);
-      longHoldTimer = null;
+      joystick.sprinting = true;
     } else {
-      // Long-hold (>260ms) activates sprint
-      clearTimeout(longHoldTimer);
-      longHoldTimer = setTimeout(() => {
-        touchSprintActive = true;
-      }, 260);
+      joystick.sprinting = false;
     }
     lastTouchTapTime = now;
   },
-  { passive: true }
+  { passive: false }
 );
 
 arenaCanvas.addEventListener(
   'touchmove',
   (e) => {
-    if (e.touches.length > 0) {
-      mouse.x = e.touches[0].clientX;
-      mouse.y = e.touches[0].clientY;
-      mouse.active = true;
+    e.preventDefault();
+    lastTouchTimestamp = performance.now();
+    if (!joystick.active) return;
+
+    for (let i = 0; i < e.touches.length; i++) {
+      const t = e.touches[i];
+      if (t.identifier === joystick.touchId) {
+        const dx = t.clientX - joystick.originX;
+        const dy = t.clientY - joystick.originY;
+        const dist = Math.hypot(dx, dy);
+        const maxR = 44;
+
+        if (dist > 6) {
+          desiredAngle = Math.atan2(dy, dx);
+        }
+
+        // Smoothly clamp knob inside joystick ring (and gently follow if dragged far, like Slither.io!)
+        if (dist > maxR) {
+          const pull = dist - maxR;
+          joystick.originX += (dx / dist) * pull * 0.45;
+          joystick.originY += (dy / dist) * pull * 0.45;
+          joystick.knobX = joystick.originX + (dx / dist) * maxR;
+          joystick.knobY = joystick.originY + (dy / dist) * maxR;
+        } else {
+          joystick.knobX = t.clientX;
+          joystick.knobY = t.clientY;
+        }
+        break;
+      }
     }
   },
-  { passive: true }
+  { passive: false }
 );
 
-function endTouchSprint() {
-  clearTimeout(longHoldTimer);
-  longHoldTimer = null;
-  touchSprintActive = false;
+function handleTouchEnd(e) {
+  lastTouchTimestamp = performance.now();
+  // If fewer than 2 fingers remain and we weren't double-tap sprinting, stop 2-finger sprint
+  if (e.touches.length === 0) {
+    joystick.active = false;
+    joystick.touchId = null;
+    joystick.sprinting = false;
+  } else {
+    // Check if steering finger lifted
+    let stillHoldingSteering = false;
+    for (let i = 0; i < e.touches.length; i++) {
+      if (e.touches[i].identifier === joystick.touchId) {
+        stillHoldingSteering = true;
+        break;
+      }
+    }
+    if (!stillHoldingSteering) {
+      const t = e.touches[0];
+      joystick.touchId = t.identifier;
+      joystick.originX = t.clientX;
+      joystick.originY = t.clientY;
+      joystick.knobX = t.clientX;
+      joystick.knobY = t.clientY;
+      joystick.sprinting = false;
+    } else if (e.touches.length < 2) {
+      joystick.sprinting = false;
+    }
+  }
 }
 
-arenaCanvas.addEventListener('touchend', endTouchSprint, { passive: true });
-arenaCanvas.addEventListener('touchcancel', endTouchSprint, { passive: true });
+arenaCanvas.addEventListener('touchend', handleTouchEnd, { passive: true });
+arenaCanvas.addEventListener('touchcancel', handleTouchEnd, { passive: true });
 
 // Keyboard directional controls (WASD / Arrow keys) + Shift / Space sprint
 window.addEventListener('keydown', (e) => {
@@ -172,10 +264,16 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   keys.clear();
   mouse.down = false;
-  endTouchSprint();
+  joystick.active = false;
+  joystick.sprinting = false;
+  mobileBtnSprint = false;
 });
 
 function computeInputAngle() {
+  if (joystick.active) {
+    return desiredAngle;
+  }
+
   let kx = 0;
   let ky = 0;
   if (keys.has('w') || keys.has('arrowup')) ky -= 1;
@@ -199,7 +297,7 @@ function computeInputAngle() {
 }
 
 function isBoostPressed() {
-  return mouse.down || keys.has('shift') || keys.has(' ') || touchSprintActive;
+  return mouse.down || keys.has('shift') || keys.has(' ') || joystick.sprinting || mobileBtnSprint;
 }
 
 function setImgWithFallback(imgEl, rawUrl, username, displayName) {
@@ -543,6 +641,7 @@ function frame(now) {
     arenaRadius,
     dt,
     timeSec: now * 0.001,
+    joystick,
   });
 
   requestAnimationFrame(frame);

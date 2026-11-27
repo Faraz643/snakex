@@ -1,7 +1,26 @@
 // Avatar loader with CORS-safe proxy and crisp monogram fallback
 
-const avatarImageCache = new Map(); // key -> { img, loaded, failed }
-const fallbackCanvasCache = new Map(); // username -> HTMLCanvasElement
+const avatarImageCache = new Map(); // key -> { img, loaded, failed, circular }
+const fallbackCanvasCache = new Map(); // key -> HTMLCanvasElement
+const circularFallbackCache = new Map(); // key -> HTMLCanvasElement
+
+function makeCircularSprite(source) {
+  const size = 96;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.drawImage(source, 0, 0, size, size);
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  return c;
+}
 
 const AVATAR_GRADIENTS = [
   ['#00E5FF', '#2979FF'],
@@ -87,11 +106,16 @@ export function getSnakeAvatarDrawable(rawUrl, username, displayName) {
   if (!entry) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    entry = { img, loaded: false, failed: false };
+    entry = { img, loaded: false, failed: false, circular: null };
     avatarImageCache.set(rawUrl, entry);
 
     img.onload = () => {
       entry.loaded = true;
+      try {
+        entry.circular = makeCircularSprite(img);
+      } catch {
+        entry.circular = null;
+      }
     };
     img.onerror = () => {
       entry.failed = true;
@@ -103,4 +127,21 @@ export function getSnakeAvatarDrawable(rawUrl, username, displayName) {
     return entry.img;
   }
   return getFallbackAvatarCanvas(username, displayName);
+}
+
+/**
+ * Returns a pre-clipped circular canvas sprite (zero ctx.clip() cost per frame on mobile!).
+ */
+export function getCircularAvatarSprite(rawUrl, username, displayName) {
+  if (rawUrl) {
+    // Trigger load if not started
+    getSnakeAvatarDrawable(rawUrl, username, displayName);
+    const entry = avatarImageCache.get(rawUrl);
+    if (entry && entry.circular) return entry.circular;
+  }
+  const key = `${username}|${displayName}`;
+  if (!circularFallbackCache.has(key)) {
+    circularFallbackCache.set(key, makeCircularSprite(getFallbackAvatarCanvas(username, displayName)));
+  }
+  return circularFallbackCache.get(key);
 }
