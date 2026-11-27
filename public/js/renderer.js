@@ -266,24 +266,6 @@ export class ArenaRenderer {
 
     ctx.restore();
 
-    // Mobile virtual joystick indicator (screen-space, ultra-crisp)
-    if (joystick && joystick.active) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(joystick.originX, joystick.originY, 44, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
-      ctx.strokeStyle = 'rgba(0, 229, 255, 0.45)';
-      ctx.lineWidth = 2;
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(joystick.knobX, joystick.knobY, 18, 0, Math.PI * 2);
-      ctx.fillStyle = joystick.sprinting ? 'rgba(255, 94, 126, 0.85)' : 'rgba(0, 229, 255, 0.75)';
-      ctx.fill();
-      ctx.restore();
-    }
-
     // 5. Render Circular Minimap (throttled to ~10fps on mobile to save GPU)
     this.frameCount++;
     if (!this.isMobile || this.frameCount % 6 === 0) {
