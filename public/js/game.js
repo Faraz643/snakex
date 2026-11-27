@@ -478,11 +478,14 @@ function showDeathOverlay(msg) {
     deathSub.textContent = 'Stay inside the glowing red boundary.';
     followKillerBtn.classList.add('hidden');
   } else if (msg.killer) {
-    deathTitle.textContent = `Eliminated by @${msg.killer.username}`;
-    deathSub.textContent = msg.killer.isBot
+    const killerIsGuestOrBot = Boolean(msg.killer.isBot || /^guest_/i.test(msg.killer.username));
+    deathTitle.textContent = killerIsGuestOrBot
+      ? `Eliminated by ${msg.killer.displayName}`
+      : `Eliminated by @${msg.killer.username}`;
+    deathSub.textContent = killerIsGuestOrBot
       ? `${msg.killer.displayName} cut you off!`
       : `${msg.killer.displayName} (${formatFollowers(msg.killer.followers)} followers) cut you off!`;
-    if (msg.killer.isBot || msg.killer.username.startsWith('guest_')) {
+    if (killerIsGuestOrBot) {
       followKillerBtn.classList.add('hidden');
     } else {
       followKillerBtn.href = `https://x.com/intent/follow?screen_name=${encodeURIComponent(msg.killer.username)}`;
@@ -498,8 +501,11 @@ function showDeathOverlay(msg) {
   deathLength.textContent = String(finalLen);
   deathTime.textContent = secs >= 60 ? `${Math.floor(secs / 60)}m ${secs % 60}s` : `${secs}s`;
 
+  const killerIsGuestOrBot = Boolean(msg.killer && (msg.killer.isBot || /^guest_/i.test(msg.killer.username)));
   const tweetText = msg.killer
-    ? `I reached ${finalLen} length in SnakeX before @${msg.killer.username} cut me off! 🐍`
+    ? killerIsGuestOrBot
+      ? `I reached ${finalLen} length in SnakeX! 🐍`
+      : `I reached ${finalLen} length in SnakeX before @${msg.killer.username} cut me off! 🐍`
     : `I reached ${finalLen} length in SnakeX! 🐍`;
   postResultBtn.href = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}`;
 
