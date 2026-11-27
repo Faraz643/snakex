@@ -126,10 +126,10 @@
           />
         </label>
 
-        <div id="manualFieldsGrid" class="form-grid">
+        <div id="manualFieldsGrid" class="form-grid hidden">
           <label class="field">
             <span>Follower Count</span>
-            <input id="inputFollowers" type="number" min="0" max="500000000" step="1" value="438" required />
+            <input id="inputFollowers" type="number" min="0" max="500000000" step="1" value="438" />
           </label>
           <label class="field">
             <span>Display Name <small>(optional)</small></span>
@@ -137,8 +137,8 @@
           </label>
         </div>
 
-        <!-- Live Snake Size Preview -->
-        <div id="sizePreviewBox" class="size-preview">
+        <!-- Live Snake Size Preview (manual fallback mode only) -->
+        <div id="sizePreviewBox" class="size-preview hidden">
           <div class="preview-meta">
             <span class="preview-title">Your Snake Preview · <strong id="previewHandle">@FarazBuildsAI</strong></span>
             <span id="previewTier" class="tier-pill">Rising</span>

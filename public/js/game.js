@@ -812,17 +812,14 @@ async function init() {
   try {
     const cfg = await (await fetch('/api/config')).json();
     anyApiEnabled = Boolean(cfg.anyApiConfigured);
-    if (anyApiEnabled) {
-      // Hide manual follower input — real followers are fetched automatically on submit (cached 24h)
-      manualFieldsGrid.classList.add('hidden');
-      inputFollowers.required = false;
-      sizePreviewBox.classList.add('hidden');
-    }
   } catch {
-    // Fallback to manual mode
+    anyApiEnabled = false;
   }
 
   if (!anyApiEnabled) {
+    manualFieldsGrid.classList.remove('hidden');
+    sizePreviewBox.classList.remove('hidden');
+    inputFollowers.required = true;
     refreshSizePreview();
   }
 }
