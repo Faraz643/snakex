@@ -14,6 +14,7 @@ const lookupNotice = document.getElementById('lookupNotice');
 const manualFieldsGrid = document.getElementById('manualFieldsGrid');
 const sizePreviewBox = document.getElementById('sizePreviewBox');
 const enterArenaBtn = document.getElementById('enterArenaBtn');
+const playGuestBtn = document.getElementById('playGuestBtn');
 const inputUsername = document.getElementById('inputUsername');
 const inputFollowers = document.getElementById('inputFollowers');
 const inputDisplayName = document.getElementById('inputDisplayName');
@@ -40,6 +41,7 @@ const followKillerBtn = document.getElementById('followKillerBtn');
 const followKillerText = document.getElementById('followKillerText');
 const postResultBtn = document.getElementById('postResultBtn');
 const playAgainBtn = document.getElementById('playAgainBtn');
+const deathGuestBtn = document.getElementById('deathGuestBtn');
 const deathSwitchBtn = document.getElementById('deathSwitchBtn');
 
 const tooltipAvatar = document.getElementById('tooltipAvatar');
@@ -849,6 +851,26 @@ demoForm.addEventListener('submit', async (e) => {
   }
 });
 
+function joinAsGuest() {
+  const num = Math.floor(100 + Math.random() * 900);
+  const guest = {
+    username: `guest_${num}`,
+    displayName: `Guest ${num}`,
+    followers: 50,
+    avatar: '',
+    verified: false,
+    authProvider: 'guest',
+  };
+  currentUser = guest;
+  joinArenaWithProfile(guest);
+}
+
+if (playGuestBtn) {
+  playGuestBtn.addEventListener('click', () => {
+    joinAsGuest();
+  });
+}
+
 playAgainBtn.addEventListener('click', () => {
   if (currentUser) {
     playAgainBtn.disabled = true;
@@ -859,6 +881,18 @@ playAgainBtn.addEventListener('click', () => {
     joinOverlay.classList.remove('hidden');
   }
 });
+
+if (deathGuestBtn) {
+  deathGuestBtn.addEventListener('click', () => {
+    deathGuestBtn.disabled = true;
+    deathGuestBtn.textContent = 'Joining...';
+    joinAsGuest();
+    setTimeout(() => {
+      deathGuestBtn.disabled = false;
+      deathGuestBtn.textContent = 'Play as Guest';
+    }, 1500);
+  });
+}
 
 deathSwitchBtn.addEventListener('click', () => {
   deathOverlay.classList.add('hidden');

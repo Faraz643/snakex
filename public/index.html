@@ -57,7 +57,7 @@
         Your length: <strong id="hudLength">0</strong> · Rank <strong id="hudRank">#—</strong>
       </div>
       <div class="hud-panel minimap-card">
-        <canvas id="minimapCanvas" width="144" height="144"></canvas>
+        <canvas id="minimapCanvas" width="104" height="104"></canvas>
       </div>
     </div>
 
@@ -92,7 +92,10 @@
       </div>
       <div class="death-actions">
         <button id="playAgainBtn" class="btn btn-primary btn-full">Play Again</button>
-        <button id="deathSwitchBtn" class="btn btn-ghost btn-full">Change Profile</button>
+        <div class="death-secondary-row">
+          <button id="deathGuestBtn" class="btn btn-ghost btn-full">Play as Guest</button>
+          <button id="deathSwitchBtn" class="btn btn-ghost btn-full">Change Profile</button>
+        </div>
       </div>
     </div>
   </div>
@@ -151,6 +154,7 @@
         </div>
 
         <button id="enterArenaBtn" type="submit" class="btn btn-primary btn-full">Enter Arena</button>
+        <button id="playGuestBtn" type="button" class="btn btn-ghost btn-full">Play as Guest (Free, No X Handle)</button>
       </form>
     </div>
   </div>
