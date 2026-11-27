@@ -49,6 +49,9 @@ class GameEngine {
     this.sockets = new Set(); // all connected sockets
     this.orbs = new Map(); // orbId -> orb
     this.nextOrbId = 1;
+    this.pendingOrbAdds = [];
+    this.pendingOrbDels = [];
+    this.pendingOrbMoves = [];
     this.ambientBotsEnabled = enableAmbientBots;
     this.botRespawnTimers = new Map();
     this.tickInterval = null;
@@ -88,6 +91,7 @@ class GameEngine {
       }
       if (evictedId !== undefined) {
         this.orbs.delete(evictedId);
+        this.pendingOrbDels.push(evictedId);
       }
     }
     const id = this.nextOrbId++;
@@ -110,6 +114,7 @@ class GameEngine {
       phase: Number((Math.random() * Math.PI * 2).toFixed(2)),
     };
     this.orbs.set(id, orb);
+    this.pendingOrbAdds.push([orb.id, orb.x, orb.y, orb.r, orb.c, orb.loot, orb.phase]);
     return orb;
   }
 
@@ -238,7 +243,7 @@ class GameEngine {
   addSocket(ws) {
     this.sockets.add(ws);
     if (ws.readyState === 1) {
-      ws.send(JSON.stringify(this.buildSnapshot()));
+      ws.send(JSON.stringify(this.buildSnapshot({ fullOrbs: true })));
     }
   }
 
@@ -499,11 +504,13 @@ class GameEngine {
           snake.mass = Math.min(2600, snake.mass + orb.val * 3.5);
           snake.orbsEaten += 1;
           this.orbs.delete(orbId);
+          this.pendingOrbDels.push(orbId);
         } else if (dist < pullDist) {
           // Smooth magnetic glide into the snake's mouth!
           const pull = 0.22;
           orb.x = Math.round(orb.x + dx * pull);
           orb.y = Math.round(orb.y + dy * pull);
+          this.pendingOrbMoves.push([orb.id, orb.x, orb.y]);
         }
       }
     }
@@ -573,7 +580,7 @@ class GameEngine {
     }
   }
 
-  buildSnapshot() {
+  buildSnapshot({ fullOrbs = false } = {}) {
     const now = Date.now();
     const snakesPayload = [];
     const leaderboard = [];
@@ -627,13 +634,7 @@ class GameEngine {
 
     leaderboard.sort((a, b) => b.m - a.m);
 
-    // Compact orb array: [id, x, y, r, color, loot, phase]
-    const orbsPayload = [];
-    for (const o of this.orbs.values()) {
-      orbsPayload.push([o.id, o.x, o.y, o.r, o.c, o.loot, o.phase]);
-    }
-
-    return {
+    const payload = {
       type: 'state',
       t: now,
       arenaRadius: this.arenaRadius,
@@ -642,8 +643,21 @@ class GameEngine {
       botsEnabled: this.ambientBotsEnabled,
       leaderboard: leaderboard.slice(0, 7),
       snakes: snakesPayload,
-      orbs: orbsPayload,
     };
+
+    if (fullOrbs) {
+      const orbsPayload = [];
+      for (const o of this.orbs.values()) {
+        orbsPayload.push([o.id, o.x, o.y, o.r, o.c, o.loot, o.phase]);
+      }
+      payload.orbs = orbsPayload;
+    } else {
+      if (this.pendingOrbAdds.length) payload.orbAdd = this.pendingOrbAdds;
+      if (this.pendingOrbDels.length) payload.orbDel = this.pendingOrbDels;
+      if (this.pendingOrbMoves.length) payload.orbMove = this.pendingOrbMoves;
+    }
+
+    return payload;
   }
 
   tick() {
@@ -659,14 +673,19 @@ class GameEngine {
       this.replenishOrbs();
     }
 
-    if (this.sockets.size === 0) return;
-
-    const snapshot = JSON.stringify(this.buildSnapshot());
-    for (const ws of this.sockets) {
-      if (ws.readyState === 1) {
-        ws.send(snapshot);
+    if (this.sockets.size > 0) {
+      const snapshot = JSON.stringify(this.buildSnapshot({ fullOrbs: false }));
+      for (const ws of this.sockets) {
+        if (ws.readyState === 1) {
+          ws.send(snapshot);
+        }
       }
     }
+
+    // Clear per-tick orb delta buffers
+    this.pendingOrbAdds = [];
+    this.pendingOrbDels = [];
+    this.pendingOrbMoves = [];
   }
 }
 

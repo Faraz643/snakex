@@ -7,7 +7,7 @@ const cookieParser = require('cookie-parser');
 const { WebSocketServer } = require('ws');
 const { GameEngine, ARENA_RADIUS, AMBIENT_PROFILES } = require('./gameEngine');
 const { computeSnakeSpecs } = require('./sizing');
-const { lookupXProfile } = require('./anyapi');
+const { lookupXProfile, isHandleCached } = require('./anyapi');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ANYAPI_KEY = (process.env.ANYAPI_KEY || '').trim();
@@ -45,9 +45,27 @@ function base64UrlEncode(buf) {
 }
 
 const app = express();
+app.set('trust proxy', 1); // Accurate client IP behind Render / reverse proxies
 app.use(express.json());
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, '..', 'public')));
+
+// Per-IP rate limiter for uncached AnyAPI lookups: max 2 uncached lookups per IP per 10 minutes
+const LOOKUP_WINDOW_MS = 10 * 60 * 1000;
+const MAX_UNCACHED_LOOKUPS_PER_IP = 2;
+const ipLookupTimestamps = new Map(); // ip -> number[]
+
+function checkAndRecordUncachedLookup(ip) {
+  const now = Date.now();
+  const list = (ipLookupTimestamps.get(ip) || []).filter((ts) => now - ts < LOOKUP_WINDOW_MS);
+  if (list.length >= MAX_UNCACHED_LOOKUPS_PER_IP) {
+    ipLookupTimestamps.set(ip, list);
+    return false;
+  }
+  list.push(now);
+  ipLookupTimestamps.set(ip, list);
+  return true;
+}
 
 // Game & auth configuration for frontend
 app.get('/api/config', (req, res) => {
@@ -71,6 +89,17 @@ app.post('/api/lookup-x', async (req, res) => {
 
     if (!handle) {
       return res.status(400).json({ ok: false, error: 'Enter a valid X profile link or @handle.' });
+    }
+
+    // Enforce max 2 uncached lookups per IP (cached handles are always free & unlimited!)
+    if (!isHandleCached(handle)) {
+      const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+      if (!checkAndRecordUncachedLookup(clientIp)) {
+        return res.status(429).json({
+          ok: false,
+          error: 'Lookup limit reached (max 2 new X profiles per 10 min). Try again shortly or reuse your previous handle.',
+        });
+      }
     }
 
     const { profile, cached } = await lookupXProfile(handle, ANYAPI_KEY);
@@ -296,6 +325,11 @@ const engine = new GameEngine({ enableAmbientBots: ENABLE_AMBIENT_BOTS });
 engine.start();
 
 wss.on('connection', (ws, req) => {
+  ws.isAlive = true;
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+
   const session = getSessionFromCookieHeader(req.headers.cookie || '');
   engine.addSocket(ws);
 
@@ -344,6 +378,21 @@ wss.on('connection', (ws, req) => {
     engine.removeSocket(ws);
   });
 });
+
+// WebSocket keepalive heartbeat (keeps Render proxy alive & cleans up ghost sockets)
+const wsHeartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) {
+      engine.removeSocket(ws);
+      ws.terminate();
+      continue;
+    }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 25000);
+
+wss.on('close', () => clearInterval(wsHeartbeat));
 
 server.listen(PORT, () => {
   console.log(`SnakeX multiplayer server running at http://localhost:${PORT}`);

@@ -4,6 +4,7 @@ import { getFallbackAvatarDataUrl, getSnakeAvatarDrawable, resolveAvatarSrc } fr
 // DOM references
 const arenaCanvas = document.getElementById('arenaCanvas');
 const minimapCanvas = document.getElementById('minimapCanvas');
+const reconnectBanner = document.getElementById('reconnectBanner');
 const joinOverlay = document.getElementById('joinOverlay');
 const hud = document.getElementById('hud');
 const hoverTooltip = document.getElementById('hoverTooltip');
@@ -219,6 +220,10 @@ function connectWebSocket() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${proto}//${location.host}/ws`);
 
+  ws.addEventListener('open', () => {
+    reconnectBanner.classList.add('hidden');
+  });
+
   ws.addEventListener('message', (ev) => {
     let msg;
     try {
@@ -243,12 +248,17 @@ function connectWebSocket() {
     } else if (msg.type === 'state') {
       arenaRadius = msg.arenaRadius;
       syncInterpolatedSnakes(msg.snakes);
-      syncInterpolatedOrbs(msg.orbs || []);
+      if (msg.orbs) {
+        syncFullOrbs(msg.orbs);
+      } else {
+        applyOrbDeltas(msg.orbAdd, msg.orbMove, msg.orbDel);
+      }
       updateLeaderboard(msg.leaderboard, msg.totalCount);
     }
   });
 
   ws.addEventListener('close', () => {
+    reconnectBanner.classList.remove('hidden');
     setTimeout(connectWebSocket, 1500);
   });
 }
@@ -290,23 +300,34 @@ function syncInterpolatedSnakes(serverSnakes) {
   }
 }
 
-function syncInterpolatedOrbs(serverOrbs) {
-  const seen = new Set();
+function syncFullOrbs(serverOrbs) {
+  interpolatedOrbs.clear();
   for (let i = 0; i < serverOrbs.length; i++) {
     const [id, x, y, r, c, loot, phase] = serverOrbs[i];
-    seen.add(id);
-    const ex = interpolatedOrbs.get(id);
-    if (!ex) {
-      interpolatedOrbs.set(id, { id, x, y, tx: x, ty: y, r, c, loot, phase });
-    } else {
-      ex.tx = x;
-      ex.ty = y;
-      ex.r = r;
+    interpolatedOrbs.set(id, { id, x, y, tx: x, ty: y, r, c, loot, phase });
+  }
+}
+
+function applyOrbDeltas(adds, moves, dels) {
+  if (dels) {
+    for (let i = 0; i < dels.length; i++) {
+      interpolatedOrbs.delete(dels[i]);
     }
   }
-  for (const id of interpolatedOrbs.keys()) {
-    if (!seen.has(id)) {
-      interpolatedOrbs.delete(id);
+  if (adds) {
+    for (let i = 0; i < adds.length; i++) {
+      const [id, x, y, r, c, loot, phase] = adds[i];
+      interpolatedOrbs.set(id, { id, x, y, tx: x, ty: y, r, c, loot, phase });
+    }
+  }
+  if (moves) {
+    for (let i = 0; i < moves.length; i++) {
+      const [id, x, y] = moves[i];
+      const ex = interpolatedOrbs.get(id);
+      if (ex) {
+        ex.tx = x;
+        ex.ty = y;
+      }
     }
   }
 }

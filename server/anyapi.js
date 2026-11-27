@@ -175,4 +175,16 @@ async function lookupXProfile(rawHandle, apiKey) {
   return { profile, cached: false };
 }
 
-module.exports = { lookupXProfile };
+function isHandleCached(rawHandle) {
+  const key = String(rawHandle || '')
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/[^a-zA-Z0-9_]/g, '')
+    .slice(0, 24)
+    .toLowerCase();
+  if (!key) return false;
+  const cached = cache[key];
+  return Boolean(cached && Date.now() - cached.ts < CACHE_TTL_MS);
+}
+
+module.exports = { lookupXProfile, isHandleCached };
