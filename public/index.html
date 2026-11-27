@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SnakeX — Your X Followers = Your Snake Size</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Full-viewport multiplayer arena canvas -->
+  <canvas id="arenaCanvas"></canvas>
+
+  <!-- Floating Hover Tooltip (shown when hovering over any snake) -->
+  <div id="hoverTooltip" class="hover-tooltip hidden" aria-hidden="true">
+    <div class="tooltip-header">
+      <img id="tooltipAvatar" class="tooltip-avatar" alt="" />
+      <div class="tooltip-names">
+        <div class="tooltip-display-row">
+          <span id="tooltipDisplayName" class="tooltip-display"></span>
+          <span id="tooltipVerified" class="verified-badge hidden" title="Verified">✓</span>
+        </div>
+        <span id="tooltipHandle" class="tooltip-handle"></span>
+      </div>
+    </div>
+    <div class="tooltip-stats">
+      <div class="tooltip-stat">
+        <span class="stat-label">Followers</span>
+        <span id="tooltipFollowers" class="stat-value"></span>
+      </div>
+      <div class="tooltip-stat">
+        <span class="stat-label">Tier</span>
+        <span id="tooltipTier" class="tier-pill"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Minimal Clean In-Game HUD -->
+  <div id="hud" class="hud hidden">
+    <!-- Top-Right: Top 7 Leaderboard -->
+    <div class="hud-panel leaderboard-card">
+      <div class="panel-header">
+        <span class="panel-title">Leaderboard</span>
+        <span id="onlineBadge" class="online-badge">0 live</span>
+      </div>
+      <ol id="leaderboardList" class="leaderboard-list"></ol>
+    </div>
+
+    <!-- Bottom-Left: Minimal Slither.io-style Length + Circular Minimap -->
+    <div class="bottom-left-cluster">
+      <div class="minimal-length">
+        Your length: <strong id="hudLength">0</strong> · Rank <strong id="hudRank">#—</strong>
+      </div>
+      <div class="hud-panel minimap-card">
+        <canvas id="minimapCanvas" width="144" height="144"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over / Respawn Overlay -->
+  <div id="deathOverlay" class="overlay hidden">
+    <div class="join-card death-card">
+      <div class="death-badge">ELIMINATED</div>
+      <h2 id="deathTitle" class="death-title">You crashed!</h2>
+      <p id="deathSub" class="death-sub"></p>
+      <div class="death-stats-grid">
+        <div class="death-stat">
+          <span class="stat-label">Final Length</span>
+          <span id="deathLength" class="death-stat-val">0</span>
+        </div>
+        <div class="death-stat">
+          <span class="stat-label">Time Alive</span>
+          <span id="deathTime" class="death-stat-val">0s</span>
+        </div>
+      </div>
+      <div class="death-social-actions">
+        <a id="followKillerBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-x btn-full hidden">
+          <svg class="x-svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+          <span id="followKillerText">Follow on 𝕏</span>
+        </a>
+        <a id="postResultBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-outline-x btn-full">
+          <span>Post Result on 𝕏</span>
+        </a>
+      </div>
+      <div class="death-actions">
+        <button id="playAgainBtn" class="btn btn-primary btn-full">Play Again</button>
+        <button id="deathSwitchBtn" class="btn btn-ghost btn-full">Change Profile</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clean Join Modal Overlay -->
+  <div id="joinOverlay" class="overlay">
+    <div class="join-card">
+      <div class="brand-header">
+        <div class="brand-logo">
+          <span class="logo-x">𝕏</span>
+          <span class="logo-text">SnakeX</span>
+        </div>
+        <p class="brand-tagline">
+          Start sized by your <strong>X follower count</strong> — eat glowing orbs to grow &amp; cut off rivals!
+        </p>
+      </div>
+
+      <!-- X Profile Form -->
+      <form id="demoForm" class="demo-form">
+        <div id="lookupNotice" class="auth-notice hidden"></div>
+
+        <label class="field">
+          <span>X Profile Link or @Handle</span>
+          <input
+            id="inputUsername"
+            type="text"
+            maxlength="120"
+            placeholder="https://x.com/FarazBuildsAI or @yourhandle"
+            value="https://x.com/FarazBuildsAI"
+            required
+          />
+        </label>
+
+        <div id="manualFieldsGrid" class="form-grid">
+          <label class="field">
+            <span>Follower Count</span>
+            <input id="inputFollowers" type="number" min="0" max="500000000" step="1" value="438" required />
+          </label>
+          <label class="field">
+            <span>Display Name <small>(optional)</small></span>
+            <input id="inputDisplayName" type="text" maxlength="40" placeholder="Auto from @handle" value="" />
+          </label>
+        </div>
+
+        <!-- Live Snake Size Preview -->
+        <div id="sizePreviewBox" class="size-preview">
+          <div class="preview-meta">
+            <span class="preview-title">Your Snake Preview · <strong id="previewHandle">@FarazBuildsAI</strong></span>
+            <span id="previewTier" class="tier-pill">Rising</span>
+          </div>
+          <canvas id="previewCanvas" width="420" height="72"></canvas>
+          <div class="preview-stats">
+            <span id="previewThickness">Thickness: —</span>
+            <span id="previewLength">Length: —</span>
+          </div>
+        </div>
+
+        <button id="enterArenaBtn" type="submit" class="btn btn-primary btn-full">Enter Arena</button>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="/js/game.js"></script>
+</body>
+</html>

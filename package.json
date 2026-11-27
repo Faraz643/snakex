@@ -1,0 +1,19 @@
+{
+  "name": "snakex",
+  "version": "1.0.0",
+  "description": "Multiplayer Slither.io-inspired browser game where your X (Twitter) follower count determines your snake's size.",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

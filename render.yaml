@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: snakex
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: ANYAPI_KEY
+        sync: false
+      - key: ENABLE_AMBIENT_BOTS
+        value: "true"
